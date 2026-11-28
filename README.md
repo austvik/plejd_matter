@@ -13,10 +13,14 @@ write support are planned for later phases.
 ## Development plan
 
 1. Set up and verify the NCS development project for the target hardware.
-2. Read Plejd light state from the Bluetooth Mesh, using the NCS light-dimmer
-   sample and pyplejd as references.
+2. Discover Plejd devices over BLE and read light state using pyplejd's
+   BLE-protocol reference (without its cloud code).
 3. Expose discovered lights and their state through a Matter bridge.
 4. Add thermostat support and Matter-to-Plejd write control.
+
+The current bring-up firmware scans for nearby BLE advertisers and logs their
+addresses, names when available, and signal strength. This is discovery only;
+authenticated Plejd state reporting is a later step.
 
 ## Build setup
 
