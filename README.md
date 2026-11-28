@@ -18,9 +18,9 @@ write support are planned for later phases.
 3. Expose discovered lights and their state through a Matter bridge.
 4. Add thermostat support and Matter-to-Plejd write control.
 
-The current bring-up firmware scans for nearby BLE advertisers and logs their
-addresses, names when available, and signal strength. This is discovery only;
-authenticated Plejd state reporting is a later step.
+The current bring-up firmware scans for BLE advertisers named `P mesh` and logs
+their addresses and signal strength. This is discovery only; authenticated
+Plejd state reporting is a later step.
 
 ## Build setup
 

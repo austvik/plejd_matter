@@ -9,11 +9,11 @@ LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
 
 #define MAX_DISCOVERED_DEVICES 32
 #define DEVICE_NAME_MAX_LEN 32
+#define PLEJD_ADVERTISED_NAME "P mesh"
 
 struct discovered_device {
 	bt_addr_le_t addr;
 	char name[DEVICE_NAME_MAX_LEN];
-	bool reported;
 };
 
 static struct discovered_device discovered_devices[MAX_DISCOVERED_DEVICES];
@@ -66,24 +66,19 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type
 	struct discovered_device *device;
 
 	bt_data_parse(ad, advertisement_name, name);
+	if (strcmp(name, PLEJD_ADVERTISED_NAME) != 0) {
+		return;
+	}
 
 	device = get_device(addr);
 	if (device == NULL) {
 		return;
 	}
 
-	if (name[0] != '\0' && device->name[0] == '\0') {
+	if (device->name[0] == '\0') {
 		memcpy(device->name, name, sizeof(device->name));
-		device->reported = true;
 		LOG_INF("BLE advertiser %s name=\"%s\" RSSI=%d dBm type=%u",
 			bt_addr_le_str(addr), device->name, rssi, adv_type);
-		return;
-	}
-
-	if (!device->reported) {
-		device->reported = true;
-		LOG_INF("BLE advertiser %s name=\"unnamed\" RSSI=%d dBm type=%u",
-			bt_addr_le_str(addr), rssi, adv_type);
 	}
 }
 
