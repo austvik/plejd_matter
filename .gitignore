@@ -58,6 +58,11 @@ Makefile
 install_manifest.txt
 compile_commands.json
 
+# Local secrets
+.env.local
+config_entry-plejd.json
+config_entry_plejd.json
+
 # Temporary files
 *.tmp
 *.log

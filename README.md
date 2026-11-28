@@ -18,14 +18,50 @@ write support are planned for later phases.
 3. Expose discovered lights and their state through a Matter bridge.
 4. Add thermostat support and Matter-to-Plejd write control.
 
-The current bring-up firmware scans for BLE advertisers named `P mesh` and logs
-their addresses and signal strength. This is discovery only; authenticated
-Plejd state reporting is a later step.
+The firmware scans for BLE advertisers named `P mesh`, trying another device
+if a connection attempt fails. It authenticates with `PLEJD_CRYPTO_KEY`,
+subscribes to light-level and LastData notifications, and requests light states
+every five seconds. It decrypts LastData state and button events, maps output
+addresses to device and room names from Home Assistant diagnostics, and logs
+state changes plus button press/release events. Two presses within 500 ms are
+marked as a double-click heuristic. On-device tests have verified live on/off
+updates and button events; mapping button sources to configured actions remains
+future work. Matter exposure is not implemented yet. It does not send light
+control commands; unrelated advertisers are ignored.
+
+## Firmware modules
+
+`discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
+`auth.c` handles the challenge-response handshake, while `plejd.c` contains
+Plejd UUIDs and LastData cryptography. `device_map.c` exposes the generated
+device and room mapping. `monitor.c` handles polling, subscriptions, and state
+events; `main.c` initializes the modules. The build generates the crypto key
+and device map as separate files from local configuration.
+
+## Home Assistant diagnostics
+
+To download Plejd configuration details such as room and device IDs, open
+**Settings > Devices & services > Plejd > Hub > Download diagnostics** in Home
+Assistant. The resulting `config_entry-plejd.json` is ignored by Git because
+diagnostics may contain secrets and private identifiers.
+
+To include the otherwise-redacted keys, use Home Assistant's File Editor to
+open `custom_components/plejd/diagnostics.py`. Under `REDACT_KEYS`, change
+`plejdMeshId`, `meshKey`, and `cryptoKey` from `True` to `False`, then restart
+Home Assistant and download the diagnostics from the Plejd Hub as above.
+Restore those entries to `True` and restart Home Assistant again.
+Keep the resulting file local; never commit or share it without removing
+secrets and private identifiers.
 
 ## Build setup
 
 The SDK submodule is pinned to NCS v3.4.2, which supports the nRF54LM20 DK with
-the nRF7002-EB II.
+the nRF7002-EB II. The build reads `PLEJD_CRYPTO_KEY` from the ignored
+`.env.local` file and device/room mappings from the ignored
+`config_entry-plejd.json`. The key is embedded in the firmware image; do not
+share build artifacts containing it. `PLEJD_CRYPTO_KEY` must be 16
+hyphen-separated hex bytes. The mesh key and mesh ID are not currently used by
+the BLE authentication path.
 
 ```sh
 git submodule update --init nrf
