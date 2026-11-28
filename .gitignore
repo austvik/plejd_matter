@@ -42,6 +42,13 @@
 [Bb]uild/
 [Bb]uild-*/
 cmake-build-*/
+.west/
+/bootloader/
+/modules/
+/nrfxlib/
+/test/
+/tools/
+/zephyr/
 
 # CMake generated files
 CMakeFiles/
