@@ -9,9 +9,13 @@
 
 #include <app-common/zap-generated/ids/Clusters.h>
 #include <app/server/Server.h>
+#include <app/CommandHandlerInterface.h>
+#include <app/CommandHandlerInterfaceRegistry.h>
 #include <app/clusters/color-control-server/color-control-server.h>
+#include <app/clusters/identify-server/CodegenIntegration.h>
 #include <app/clusters/level-control/level-control.h>
 #include <app/util/attribute-storage.h>
+#include <protocols/interaction_model/StatusCode.h>
 #include <platform/PlatformManager.h>
 
 #include "app/matter_init.h"
@@ -88,6 +92,12 @@ DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::RemainingTime::Id, INT16U, 2
 	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::ClusterRevision::Id, INT16U, 2, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
 
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(groupsAttrs)
+DECLARE_DYNAMIC_ATTRIBUTE(Groups::Attributes::NameSupport::Id, BITMAP8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Groups::Attributes::FeatureMap::Id, BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Groups::Attributes::ClusterRevision::Id, INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
+
 constexpr chip::CommandId onOffIncomingCommands[] = {
 	OnOff::Commands::Off::Id,
 	OnOff::Commands::On::Id,
@@ -118,10 +128,30 @@ constexpr chip::CommandId colorControlIncomingCommands[] = {
 	chip::kInvalidCommandId,
 };
 
+constexpr chip::CommandId groupsIncomingCommands[] = {
+	Groups::Commands::AddGroup::Id,
+	Groups::Commands::ViewGroup::Id,
+	Groups::Commands::GetGroupMembership::Id,
+	Groups::Commands::RemoveGroup::Id,
+	Groups::Commands::RemoveAllGroups::Id,
+	Groups::Commands::AddGroupIfIdentifying::Id,
+	chip::kInvalidCommandId,
+};
+
+constexpr chip::CommandId groupsGeneratedCommands[] = {
+	Groups::Commands::AddGroupResponse::Id,
+	Groups::Commands::RemoveGroupResponse::Id,
+	Groups::Commands::ViewGroupResponse::Id,
+	Groups::Commands::GetGroupMembershipResponse::Id,
+	chip::kInvalidCommandId,
+};
+
 DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedLightClusters)
 DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 			onOffIncomingCommands, nullptr),
 	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Groups::Id, groupsAttrs, ZAP_CLUSTER_MASK(SERVER),
+				groupsIncomingCommands, groupsGeneratedCommands),
 	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id, bridgedDeviceBasicAttrs,
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
@@ -133,6 +163,8 @@ DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 				ZAP_CLUSTER_MASK(SERVER), levelControlIncomingCommands,
 				nullptr),
 	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Groups::Id, groupsAttrs, ZAP_CLUSTER_MASK(SERVER),
+				groupsIncomingCommands, groupsGeneratedCommands),
 	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id, bridgedDeviceBasicAttrs,
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
@@ -147,6 +179,8 @@ DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 				ZAP_CLUSTER_MASK(SERVER), colorControlIncomingCommands,
 				nullptr),
 	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Groups::Id, groupsAttrs, ZAP_CLUSTER_MASK(SERVER),
+				groupsIncomingCommands, groupsGeneratedCommands),
 	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id, bridgedDeviceBasicAttrs,
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
@@ -186,6 +220,73 @@ constexpr size_t kDimmableLightDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedDimmableLightClusters);
 constexpr size_t kTunableWhiteLightDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedTunableWhiteLightClusters);
+
+class PlejdGroupsCommandHandler final : public chip::app::CommandHandlerInterface {
+public:
+	explicit PlejdGroupsCommandHandler(chip::EndpointId endpointId)
+		: CommandHandlerInterface(chip::MakeOptional(endpointId), Groups::Id)
+	{
+	}
+
+	CHIP_ERROR Init()
+	{
+		return chip::app::CommandHandlerInterfaceRegistry::Instance()
+			.RegisterCommandHandler(this);
+	}
+
+	void InvokeCommand(HandlerContext &ctx) override
+	{
+		using Status = chip::Protocols::InteractionModel::Status;
+
+		HandleCommand<Groups::Commands::AddGroup::DecodableType>(
+			ctx, [](HandlerContext &commandContext, const auto &request) {
+				Groups::Commands::AddGroupResponse::Type response;
+				response.status = chip::to_underlying(Status::ResourceExhausted);
+				response.groupID = request.groupID;
+				commandContext.mCommandHandler.AddResponse(
+					commandContext.mRequestPath, response);
+			});
+		HandleCommand<Groups::Commands::ViewGroup::DecodableType>(
+			ctx, [](HandlerContext &commandContext, const auto &request) {
+				Groups::Commands::ViewGroupResponse::Type response;
+				response.status = chip::to_underlying(Status::NotFound);
+				response.groupID = request.groupID;
+				commandContext.mCommandHandler.AddResponse(
+					commandContext.mRequestPath, response);
+			});
+		HandleCommand<Groups::Commands::GetGroupMembership::DecodableType>(
+			ctx, [](HandlerContext &commandContext, const auto &) {
+				Groups::Commands::GetGroupMembershipResponse::Type response;
+				response.capacity.SetNonNull(0);
+				response.groupList = chip::app::DataModel::List<const chip::GroupId>();
+				commandContext.mCommandHandler.AddResponse(
+					commandContext.mRequestPath, response);
+			});
+		HandleCommand<Groups::Commands::RemoveGroup::DecodableType>(
+			ctx, [](HandlerContext &commandContext, const auto &request) {
+				Groups::Commands::RemoveGroupResponse::Type response;
+				response.status = chip::to_underlying(Status::NotFound);
+				response.groupID = request.groupID;
+				commandContext.mCommandHandler.AddResponse(
+					commandContext.mRequestPath, response);
+			});
+		HandleCommand<Groups::Commands::RemoveAllGroups::DecodableType>(
+			ctx, [](HandlerContext &commandContext, const auto &) {
+				commandContext.mCommandHandler.AddStatus(
+					commandContext.mRequestPath, Status::Success);
+			});
+		HandleCommand<Groups::Commands::AddGroupIfIdentifying::DecodableType>(
+			ctx, [](HandlerContext &commandContext, const auto &) {
+				auto *identify = FindIdentifyClusterOnEndpoint(
+					commandContext.mRequestPath.mEndpointId);
+				if (identify != nullptr && identify->GetIdentifyTime() > 0) {
+					commandContext.mCommandHandler.AddStatus(
+						commandContext.mRequestPath,
+						Status::ResourceExhausted);
+				}
+			});
+	}
+};
 
 class PlejdOnOffLight final : public Nrf::MatterBridgedDevice {
 public:
@@ -231,6 +332,27 @@ public:
 	CHIP_ERROR HandleRead(ClusterId clusterId, AttributeId attributeId, uint8_t *buffer,
 			      uint16_t maxReadLength) override
 	{
+		if (clusterId == Groups::Id) {
+			switch (attributeId) {
+			case Groups::Attributes::NameSupport::Id: {
+				const uint8_t nameSupport = 0;
+				return CopyAttribute(&nameSupport, sizeof(nameSupport), buffer,
+						     maxReadLength);
+			}
+			case Groups::Attributes::FeatureMap::Id: {
+				const uint32_t featureMap = 0;
+				return CopyAttribute(&featureMap, sizeof(featureMap), buffer,
+						     maxReadLength);
+			}
+			case Groups::Attributes::ClusterRevision::Id: {
+				const uint16_t revision = 4;
+				return CopyAttribute(&revision, sizeof(revision), buffer,
+						     maxReadLength);
+			}
+			default:
+				return CHIP_ERROR_INVALID_ARGUMENT;
+			}
+		}
 		if (clusterId == LevelControl::Id && mDimmable) {
 			return HandleReadLevelControl(attributeId, buffer, maxReadLength);
 		}
@@ -628,6 +750,7 @@ private:
 };
 
 PlejdOnOffProvider *sProviders[kAddressCount]{};
+PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
 bool sPlejdDiscoveryInitialized = false;
 bool sMatterBleAdvertisingStarted = false;
@@ -737,6 +860,20 @@ CHIP_ERROR AddMappedLights()
 				entry->address, err.Format());
 			return err;
 		}
+
+		auto *groupsHandler = chip::Platform::New<PlejdGroupsCommandHandler>(
+			device->GetEndpointId());
+		if (groupsHandler == nullptr) {
+			return CHIP_ERROR_NO_MEMORY;
+		}
+		err = groupsHandler->Init();
+		if (err != CHIP_NO_ERROR) {
+			LOG_ERR("Could not register Groups handler for Plejd address %u: %" CHIP_ERROR_FORMAT,
+				entry->address, err.Format());
+			chip::Platform::Delete(groupsHandler);
+			return err;
+		}
+		sGroupsCommandHandlers[entry->address] = groupsHandler;
 
 		if (dimmable) {
 			emberAfLevelControlClusterServerInitCallback(

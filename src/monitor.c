@@ -63,6 +63,7 @@ static struct bt_gatt_discover_params discover_params;
 static struct bt_gatt_write_params write_params;
 static struct bt_gatt_write_params button_write_params;
 static struct bt_gatt_write_params control_write_params;
+static struct bt_gatt_write_params temperature_read_write_params;
 static struct bt_gatt_subscribe_params lightlevel_subscribe_params;
 static struct bt_gatt_subscribe_params lastdata_subscribe_params;
 static uint8_t lightlevel_poll_value = 0x01;
@@ -74,6 +75,9 @@ static struct plejd_control_request active_control_request;
 static uint8_t control_write_payload[10];
 static uint8_t encrypted_control_write_payload[sizeof(control_write_payload)];
 static bool control_write_pending;
+static uint8_t temperature_read_payload[5];
+static uint8_t encrypted_temperature_read_payload[sizeof(temperature_read_payload)];
+static size_t temperature_read_next_index;
 static struct k_work control_write_work;
 static struct plejd_pending_control
 	pending_control_requests[PLEJD_CONTROL_ADDRESS_COUNT];
@@ -379,6 +383,22 @@ static uint8_t lastdata_notified(struct bt_conn *conn,
 	uint16_t command = ((uint16_t)decoded[3] << 8) | decoded[4];
 	LOG_DBG("Plejd LastData address=%u command=0x%04x",
 		decoded[0], command);
+	if (command == PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE) {
+		LOG_INF("Plejd tunable-white response address=%u type=%u length=%u",
+			decoded[0], decoded[2], length);
+		if (length == 7U) {
+			uint16_t kelvin = ((uint16_t)decoded[5] << 8) |
+					  decoded[6];
+
+			LOG_INF("Plejd tunable-white response address=%u kelvin=%u",
+				decoded[0], kelvin);
+			report_color_temperature(decoded[0], kelvin);
+		} else {
+			LOG_WRN("Unrecognized Plejd tunable-white response length: %u",
+				length);
+		}
+		return BT_GATT_ITER_CONTINUE;
+	}
 	if (command == PLEJD_CMD_OUTPUT_SET) {
 		uint16_t kelvin;
 
@@ -557,6 +577,84 @@ static int start_button_poll(void)
 	}
 
 	return err;
+}
+
+static void start_next_temperature_read(void);
+
+static void temperature_read_write_complete(
+	struct bt_conn *conn, uint8_t err,
+	struct bt_gatt_write_params *params)
+{
+	ARG_UNUSED(params);
+
+	if (conn != plejd_conn || !monitor_active) {
+		return;
+	}
+
+	if (err) {
+		LOG_WRN("Plejd initial temperature query write failed for address %u: %u",
+			temperature_read_payload[0], err);
+	} else {
+		LOG_INF("Plejd initial temperature query sent for address %u",
+			temperature_read_payload[0]);
+	}
+	start_next_temperature_read();
+}
+
+static void start_next_temperature_read(void)
+{
+	while (monitor_active && plejd_conn != NULL &&
+	       temperature_read_next_index < plejd_device_map_count()) {
+		const struct plejd_device_map_entry *device =
+			plejd_device_map_at(temperature_read_next_index++);
+
+		if (device == NULL || device->tunable_white == 0U) {
+			continue;
+		}
+
+		temperature_read_payload[0] = device->address;
+		temperature_read_payload[1] = 0x01U;
+		temperature_read_payload[2] = PLEJD_CMD_TYPE_READ;
+		temperature_read_payload[3] =
+			(uint8_t)(PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE >> 8);
+		temperature_read_payload[4] =
+			(uint8_t)PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE;
+
+		if (plejd_crypt_lastdata(bt_conn_get_dst(plejd_conn),
+					 temperature_read_payload,
+					 sizeof(temperature_read_payload),
+					 encrypted_temperature_read_payload)) {
+			LOG_ERR("Could not encrypt initial Plejd temperature query for address %u",
+				device->address);
+			continue;
+		}
+
+		memset(&temperature_read_write_params, 0,
+		       sizeof(temperature_read_write_params));
+		temperature_read_write_params.func =
+			temperature_read_write_complete;
+		temperature_read_write_params.handle = gatt_handles.data;
+		temperature_read_write_params.data =
+			encrypted_temperature_read_payload;
+		temperature_read_write_params.length =
+			sizeof(encrypted_temperature_read_payload);
+
+		int err = bt_gatt_write(plejd_conn,
+					&temperature_read_write_params);
+		if (err) {
+			LOG_WRN("Queuing initial Plejd temperature query failed for address %u: %d",
+				device->address, err);
+			continue;
+		}
+
+		LOG_INF("Requesting initial Plejd color temperature for address %u",
+			device->address);
+		return;
+	}
+
+	if (monitor_active && plejd_conn != NULL && start_button_poll()) {
+		LOG_ERR("Could not request Plejd button events");
+	}
 }
 
 static void control_write_complete(struct bt_conn *conn, uint8_t err,
@@ -762,9 +860,8 @@ static void lastdata_subscribed(struct bt_conn *conn, uint8_t err,
 	}
 
 	LOG_INF("Subscribed to Plejd LastData notifications");
-	if (start_button_poll()) {
-		LOG_ERR("Could not request Plejd button events");
-	}
+	temperature_read_next_index = 0U;
+	start_next_temperature_read();
 }
 
 static void subscribe_lastdata(uint16_t ccc_handle)
@@ -889,6 +986,7 @@ void plejd_monitor_connected(struct bt_conn *conn,
 	discovering_lastdata_ccc = false;
 	button_poll_pending = false;
 	button_poll_again = false;
+	temperature_read_next_index = 0U;
 	monitor_active = false;
 
 	if (plejd_auth_start(plejd_conn, gatt_handles.auth,
@@ -912,6 +1010,7 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 	k_work_cancel_delayable(&lightlevel_poll_work);
 	button_poll_pending = false;
 	button_poll_again = false;
+	temperature_read_next_index = 0U;
 	plejd_conn = NULL;
 }
 

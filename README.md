@@ -31,7 +31,13 @@ every mapped output, reports state changes and Plejd connection reachability,
 and supports Wi-Fi commissioning through the nRF7002. Outputs with Plejd's
 `DIM` trait expose Matter Level Control. Outputs with both Plejd's `DIM` and
 `TEMP` traits and color-temperature settings also expose Matter Color Control;
-other outputs remain On/Off-only.
+other outputs remain On/Off-only. Every light exposes the required Matter
+Groups cluster without persisting memberships: `NameSupport` and `FeatureMap`
+are zero; membership reports capacity zero and an empty list; `AddGroup` returns
+`ResourceExhausted`; `ViewGroup` and `RemoveGroup` return `NotFound`; and
+`RemoveAllGroups` succeeds. `AddGroupIfIdentifying` returns
+`ResourceExhausted` only while identifying. Persistent group creation and
+storage remain on the backlog.
 Matter commissioning and live state reporting have been verified on hardware
 with `chip-tool` and Apple Home. Apple Home discovered 34 bridged accessories,
 and a physical Plejd switch update was reflected in the app. Matter control is
@@ -40,9 +46,11 @@ Level Control server state, Apple Home slider requests now reach Plejd with
 their brightness values preserved, and dimming works on hardware. Tunable-white
 control converts Matter mireds to the Kelvin expected by Plejd's white-balance
 command. Apple Home hardware testing confirms color-temperature changes now
-work without turning the light off. The disabled bridge placeholder uses Matter
-light types so the generated command dispatcher includes Level Control and Color
-Control;
+work without turning the light off. On connection, the bridge requests the
+initial tunable-white temperature from each `TEMP` output. The startup query was
+tested with the tunable-white light at Plejd address 29. The disabled bridge
+placeholder uses Matter light types so the generated command dispatcher
+includes Level Control and Color Control;
 Apple Home's `MoveToLevelWithOnOff` command was previously rejected as an
 unknown Level Control cluster. Dynamic endpoint Descriptor lists are bounded
 by the generated Matter attribute buffer size to prevent endpoint-registration
@@ -65,6 +73,7 @@ configuration.
 
 - Identify Plejd thermostat devices and add Matter state reporting and control.
 - Identify Plejd scenes and add Matter scene discovery and control.
+- Add persistent Matter Groups support, including group creation and storage.
 - Add unit tests for firmware behavior; configuration and Matter model
   generation tests are available.
 
