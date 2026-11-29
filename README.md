@@ -68,6 +68,9 @@ share build artifacts containing it. `PLEJD_CRYPTO_KEY` must be 16
 hyphen-separated hex bytes. The mesh key and mesh ID are not currently used by
 the BLE authentication path. Matter factory data currently uses the NCS
 development credentials and must be replaced before production deployment.
+The Wi-Fi interface uses `plejd-matter-bridge` as its DHCP hostname; Matter
+DNS-SD continues to use its MAC-derived hostname, so some routers may still
+display the MAC address.
 
 ```sh
 git submodule update --init nrf
@@ -97,10 +100,11 @@ the log provides a QR payload, decode it with
 long discriminator. These values belong to that device's current firmware
 onboarding data; do not assume they are the same across devices or builds.
 
-**Safety note:** this firmware has been observed to coincide with Plejd lights
-toggling during Home Assistant commissioning. Keep the gateway disconnected and
-do not try commissioning with `chip-tool` until this behavior has been
-investigated.
+**Safety note:** Plejd lights have been observed toggling during earlier
+commissioning experiments. Matter commissioning and reads have since succeeded,
+but avoid recommissioning or resetting a working gateway until the light-toggle
+behavior is understood. The gateway used for the successful read below is
+already commissioned.
 
 When it is safe to commission, use the gateway's current Matter setup PIN and
 discriminator from its onboarding payload. Replace the example values below
@@ -111,17 +115,24 @@ chip-tool pairing ble-wifi 1234 "YOUR_WIFI_SSID" "YOUR_WIFI_PASSWORD" \
   YOUR_SETUP_PIN YOUR_DISCRIMINATOR
 ```
 
-`1234` is the controller's node ID for this device; choose a different unused
-node ID if needed. After commissioning, read the aggregator's parts list to
-find the bridged light endpoint IDs, then read an endpoint's On/Off state:
+`1234` is the Matter node ID assigned to the gateway during commissioning;
+choose a different unused ID if needed. After commissioning, you do not need
+to pair again for reads. Continue using the same target node ID (`1234`). Read
+the gateway's vendor name to verify connectivity, then inspect the aggregator
+endpoint's parts list (`1`) to find bridged endpoints:
 
 ```sh
+chip-tool basicinformation read vendor-name 1234 0
 chip-tool descriptor read parts-list 1234 1
 chip-tool onoff read on-off 1234 ENDPOINT_ID
 ```
 
-These are read commands. The bridged lights are read-only; do not use
-`chip-tool onoff on` or `chip-tool onoff off` to control Plejd outputs.
+In the current build, bridged light endpoints start at ID `3`; the successful
+test `chip-tool onoff read on-off 1234 3` returned `OnOff: TRUE`. Endpoint IDs
+can change if the mapped devices or endpoint configuration changes, so use the
+parts list rather than assuming an ID. These are read commands. The bridged
+lights are read-only; do not use `chip-tool onoff on` or `chip-tool onoff off`
+to control Plejd outputs.
 
 ## References
 
