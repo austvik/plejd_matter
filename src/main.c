@@ -1,0 +1,31 @@
+#include <errno.h>
+
+#include <psa/crypto.h>
+#include <zephyr/logging/log.h>
+
+#include "matter_bridge.h"
+#include "plejd.h"
+
+LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
+
+int main(void)
+{
+	LOG_INF("Plejd Matter gateway starting");
+
+	psa_status_t psa_err = psa_crypto_init();
+	if (psa_err != PSA_SUCCESS) {
+		LOG_ERR("PSA Crypto initialization failed: %d", psa_err);
+		return -EIO;
+	}
+	if (plejd_crypto_init()) {
+		return -EIO;
+	}
+
+	int err = plejd_matter_start();
+	if (err) {
+		LOG_ERR("Matter gateway stopped: %d", err);
+		return err;
+	}
+
+	return 0;
+}

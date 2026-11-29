@@ -1,0 +1,23 @@
+#include <samples/matter/nrf54lm20_cpuapp_partitions.dtsi>
+
+&boot_partition {
+	reg = <0x00000000 0x0000e000>;
+};
+
+&slot0_partition {
+	reg = <0x0000e000 0x001e2000>;
+};
+
+&slot1_partition {
+	reg = <0x00000000 0x001e2000>;
+};
+
+/ {
+	chosen {
+		nordic,pm-ext-flash = &mx25r64;
+	};
+};
+
+&mx25r64 {
+	status = "okay";
+};
