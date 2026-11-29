@@ -13,17 +13,29 @@
 #include "matter_bridge.h"
 #include "monitor.h"
 #include "plejd.h"
+#include "plejd_color_temperature.h"
 
 LOG_MODULE_REGISTER(plejd_monitor, LOG_LEVEL_INF);
 
 #define MAX_TRACKED_BUTTONS 32
-#define PLEJD_CONTROL_QUEUE_DEPTH 8
+#define PLEJD_CONTROL_ADDRESS_COUNT 256
 
 struct plejd_control_request {
 	uint8_t address;
 	uint8_t level;
+	uint16_t color_temperature_mireds;
 	bool on;
 	bool set_level;
+	bool set_color_temperature;
+};
+
+struct plejd_pending_control {
+	uint8_t level;
+	uint16_t color_temperature_mireds;
+	bool on;
+	bool set_level;
+	bool set_color_temperature;
+	bool valid;
 };
 
 static struct bt_conn *plejd_conn;
@@ -59,12 +71,14 @@ static const uint8_t button_poll_payload[] = {
 };
 static uint8_t encrypted_button_poll_payload[sizeof(button_poll_payload)];
 static struct plejd_control_request active_control_request;
-static uint8_t control_write_payload[8];
+static uint8_t control_write_payload[10];
 static uint8_t encrypted_control_write_payload[sizeof(control_write_payload)];
 static bool control_write_pending;
 static struct k_work control_write_work;
-K_MSGQ_DEFINE(control_write_queue, sizeof(struct plejd_control_request),
-	      PLEJD_CONTROL_QUEUE_DEPTH, 4);
+static struct plejd_pending_control
+	pending_control_requests[PLEJD_CONTROL_ADDRESS_COUNT];
+static struct k_mutex pending_control_mutex;
+static uint8_t next_control_address;
 
 static void disconnect_current(void);
 static void start_lightlevel_subscription(void);
@@ -74,6 +88,52 @@ static int start_button_poll(void);
 static void process_control_write(struct k_work *work);
 static void lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
 				  struct bt_gatt_subscribe_params *params);
+
+static bool take_pending_control_request(struct plejd_control_request *request)
+{
+	bool found = false;
+
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	for (uint16_t offset = 0; offset < PLEJD_CONTROL_ADDRESS_COUNT;
+	     offset++) {
+		uint8_t address = (uint8_t)(next_control_address + offset);
+		struct plejd_pending_control *pending =
+			&pending_control_requests[address];
+
+		if (!pending->valid) {
+			continue;
+		}
+
+		request->address = address;
+		request->on = pending->on;
+		request->set_level = pending->set_level;
+		request->set_color_temperature =
+			!pending->set_level && pending->set_color_temperature;
+		request->level = pending->level;
+		request->color_temperature_mireds =
+			pending->color_temperature_mireds;
+		if (request->set_level) {
+			pending->set_level = false;
+		} else if (request->set_color_temperature) {
+			pending->set_color_temperature = false;
+		}
+		pending->valid = pending->set_level ||
+				 pending->set_color_temperature;
+		next_control_address = (uint8_t)(address + 1U);
+		found = true;
+		break;
+	}
+	k_mutex_unlock(&pending_control_mutex);
+
+	return found;
+}
+
+static void clear_pending_control_requests(void)
+{
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	memset(pending_control_requests, 0, sizeof(pending_control_requests));
+	k_mutex_unlock(&pending_control_mutex);
+}
 
 static void disconnect_current(void)
 {
@@ -230,6 +290,64 @@ static uint8_t lightlevel_notified(struct bt_conn *conn,
 	return BT_GATT_ITER_CONTINUE;
 }
 
+static bool extract_white_balance(const uint8_t *decoded, size_t length,
+				  uint16_t *kelvin)
+{
+	size_t offset = 5U;
+
+	while (offset < length) {
+		uint8_t header = decoded[offset++];
+		uint8_t type = header & 0x0fU;
+		size_t payload_length = ((header >> 4) & 0x07U) + 1U;
+
+		if (type == 0x0fU) {
+			if (offset >= length) {
+				LOG_WRN("Truncated Plejd LastData mini-package type");
+				return false;
+			}
+			type = (uint8_t)(type + decoded[offset++]);
+		}
+		if (payload_length > length - offset) {
+			LOG_WRN("Truncated Plejd LastData mini-package payload");
+			return false;
+		}
+		if (type == PLEJD_MINIPKG_WHITEBALANCE &&
+		    payload_length == sizeof(*kelvin)) {
+			*kelvin = ((uint16_t)decoded[offset] << 8) |
+				  decoded[offset + 1U];
+			return true;
+		}
+		offset += payload_length;
+	}
+
+	return false;
+}
+
+static void report_color_temperature(uint8_t address, uint16_t kelvin)
+{
+	const struct plejd_device_map_entry *device =
+		find_device_by_address(address);
+
+	if (device == NULL || device->tunable_white == 0U) {
+		return;
+	}
+
+	uint16_t mireds = plejd_kelvin_to_mireds(kelvin);
+
+	if (mireds < device->color_temp_min_mireds ||
+	    mireds > device->color_temp_max_mireds) {
+		LOG_WRN("Ignoring out-of-range Plejd color temperature: "
+			"address %u kelvin %u mireds %u",
+			address, kelvin, mireds);
+		return;
+	}
+
+	plejd_matter_update_color_temperature(address, mireds);
+	LOG_INF("Plejd color temperature changed source=lastdata room=\"%s\" "
+		"device=\"%s\" address=%u color_temp_mireds=%u",
+		device->room, device->name, address, mireds);
+}
+
 static uint8_t lastdata_notified(struct bt_conn *conn,
 				 struct bt_gatt_subscribe_params *params,
 				 const void *data, uint16_t length)
@@ -261,6 +379,24 @@ static uint8_t lastdata_notified(struct bt_conn *conn,
 	uint16_t command = ((uint16_t)decoded[3] << 8) | decoded[4];
 	LOG_DBG("Plejd LastData address=%u command=0x%04x",
 		decoded[0], command);
+	if (command == PLEJD_CMD_OUTPUT_SET) {
+		uint16_t kelvin;
+
+		if (extract_white_balance(decoded, length, &kelvin)) {
+			if (decoded[0] == 0U) {
+				for (size_t i = 0; i < plejd_device_map_count(); i++) {
+					const struct plejd_device_map_entry *device =
+						plejd_device_map_at(i);
+
+					report_color_temperature(device->address,
+								 kelvin);
+				}
+			} else {
+				report_color_temperature(decoded[0], kelvin);
+			}
+		}
+		return BT_GATT_ITER_CONTINUE;
+	}
 	if (command == PLEJD_CMD_EVENT_FIRED) {
 		if (length < 7U) {
 			LOG_WRN("Short Plejd button event: %u bytes", length);
@@ -433,6 +569,13 @@ static void control_write_complete(struct bt_conn *conn, uint8_t err,
 	if (err) {
 		LOG_ERR("Plejd output control write failed for address %u: %u",
 			active_control_request.address, err);
+	} else if (active_control_request.set_color_temperature) {
+		LOG_INF("Plejd color temperature write completed: address %u "
+			"mireds %u (%u K)",
+			active_control_request.address,
+			active_control_request.color_temperature_mireds,
+			plejd_mireds_to_kelvin(
+				active_control_request.color_temperature_mireds));
 	} else {
 		LOG_INF("Plejd output control write completed: address %u on %u "
 			"level %u (set_level %u)",
@@ -452,7 +595,7 @@ static void process_control_write(struct k_work *work)
 	ARG_UNUSED(work);
 
 	if (control_write_pending ||
-	    k_msgq_get(&control_write_queue, &request, K_NO_WAIT) != 0) {
+	    !take_pending_control_request(&request)) {
 		return;
 	}
 
@@ -462,16 +605,36 @@ static void process_control_write(struct k_work *work)
 	}
 
 	active_control_request = request;
-	control_write_payload[0] = request.address;
-	control_write_payload[1] = 0x01;
-	control_write_payload[2] = 0x10;
-	control_write_payload[3] = 0x00;
-	control_write_payload[4] = request.set_level ?
-		(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE_AND_LEVEL :
-		(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE;
-	control_write_payload[5] = request.on ? 0x01 : 0x00;
-	length = 6U;
-	if (request.set_level) {
+	if (request.set_color_temperature) {
+		uint16_t kelvin =
+			plejd_mireds_to_kelvin(request.color_temperature_mireds);
+
+		control_write_payload[0] = request.address;
+		control_write_payload[1] = 0x01;
+		control_write_payload[2] = 0x10;
+		control_write_payload[3] = (uint8_t)(PLEJD_CMD_OUTPUT_SET >> 8);
+		control_write_payload[4] = (uint8_t)PLEJD_CMD_OUTPUT_SET;
+		control_write_payload[5] = PLEJD_MINIPKG_SOURCE;
+		control_write_payload[6] = PLEJD_MINIPKG_SOURCE_MANUAL;
+		control_write_payload[7] =
+			(uint8_t)(0x10U | PLEJD_MINIPKG_WHITEBALANCE);
+		control_write_payload[8] =
+			(uint8_t)(kelvin >> 8);
+		control_write_payload[9] =
+			(uint8_t)kelvin;
+		length = 10U;
+	} else {
+		control_write_payload[0] = request.address;
+		control_write_payload[1] = 0x01;
+		control_write_payload[2] = 0x10;
+		control_write_payload[3] = 0x00;
+		control_write_payload[4] = request.set_level ?
+			(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE_AND_LEVEL :
+			(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE;
+		control_write_payload[5] = request.on ? 0x01 : 0x00;
+		length = 6U;
+	}
+	if (request.set_level && !request.set_color_temperature) {
 		control_write_payload[6] = request.level;
 		control_write_payload[7] = request.level;
 		length = 8U;
@@ -523,11 +686,48 @@ int plejd_monitor_write_output(uint8_t address, bool on, bool set_level,
 		.on = on,
 		.set_level = set_level,
 	};
-	int err = k_msgq_put(&control_write_queue, &request, K_NO_WAIT);
-	if (err != 0) {
-		LOG_ERR("Plejd output control queue is full");
-		return -ENOBUFS;
+
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	struct plejd_pending_control *pending =
+		&pending_control_requests[address];
+	pending->valid = true;
+	pending->on = request.on;
+	if (request.set_level) {
+		pending->level = request.level;
+		pending->set_level = true;
 	}
+	k_mutex_unlock(&pending_control_mutex);
+
+	(void)k_work_submit(&control_write_work);
+	return 0;
+}
+
+int plejd_monitor_write_color_temperature(uint8_t address, uint16_t mireds)
+{
+	const struct plejd_device_map_entry *device =
+		find_device_by_address(address);
+
+	if (device == NULL) {
+		return -ENOENT;
+	}
+	if (device->tunable_white == 0U) {
+		return -ENOTSUP;
+	}
+	if (mireds < device->color_temp_min_mireds ||
+	    mireds > device->color_temp_max_mireds) {
+		return -EINVAL;
+	}
+	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
+		return -ENOTCONN;
+	}
+
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	struct plejd_pending_control *pending =
+		&pending_control_requests[address];
+	pending->valid = true;
+	pending->color_temperature_mireds = mireds;
+	pending->set_color_temperature = true;
+	k_mutex_unlock(&pending_control_mutex);
 
 	(void)k_work_submit(&control_write_work);
 	return 0;
@@ -707,7 +907,7 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 
 	plejd_auth_cancel(conn);
 	monitor_active = false;
-	k_msgq_purge(&control_write_queue);
+	clear_pending_control_requests();
 	plejd_matter_set_reachable(false);
 	k_work_cancel_delayable(&lightlevel_poll_work);
 	button_poll_pending = false;
@@ -717,6 +917,7 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 
 int plejd_monitor_init(void)
 {
+	k_mutex_init(&pending_control_mutex);
 	k_work_init_delayable(&lightlevel_poll_work, poll_lightlevels);
 	k_work_init(&control_write_work, process_control_write);
 	return 0;

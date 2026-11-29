@@ -2,7 +2,8 @@
 
 A gateway that reads and controls Plejd Bluetooth Mesh lights through Matter.
 Mapped outputs support On/Off; outputs marked dimmable by Plejd also expose
-brightness control.
+brightness control. Tunable-white outputs expose Matter color-temperature
+control when their Plejd diagnostics include the `TEMP` trait and range.
 
 ## Target hardware
 
@@ -16,8 +17,8 @@ brightness control.
 2. Discover Plejd devices over BLE and read light state using pyplejd's
    BLE-protocol reference (without its cloud code).
 3. Expose mapped light state and Plejd connection reachability through Matter.
-4. Implement and hardware-verify Matter On/Off and brightness control for
-   mapped light outputs.
+4. Implement and hardware-verify Matter On/Off, brightness, and tunable-white
+   color-temperature control for mapped light outputs.
 
 The firmware scans for BLE advertisers named `P mesh`, trying another device
 if a connection attempt fails. It authenticates with `PLEJD_CRYPTO_KEY`,
@@ -28,15 +29,24 @@ state changes plus button press/release events. Two presses within 500 ms are
 marked as a double-click heuristic. Matter creates a bridged light endpoint for
 every mapped output, reports state changes and Plejd connection reachability,
 and supports Wi-Fi commissioning through the nRF7002. Outputs with Plejd's
-`DIM` trait expose Matter Level Control; other outputs remain On/Off-only.
+`DIM` trait expose Matter Level Control. Outputs with both Plejd's `DIM` and
+`TEMP` traits and color-temperature settings also expose Matter Color Control;
+other outputs remain On/Off-only.
 Matter commissioning and live state reporting have been verified on hardware
 with `chip-tool` and Apple Home. Apple Home discovered 34 bridged accessories,
 and a physical Plejd switch update was reflected in the app. Matter control is
-implemented; On/Off works in both directions, and brightness control is
-hardware-verified in Apple Home. Apple Home's `MoveToLevelWithOnOff` command was
-previously rejected as an unknown Level Control cluster. The disabled bridge
-placeholder now uses the dimmable-light ZAP type so the generated command
-dispatcher includes Level Control.
+implemented; On/Off works in both directions. After initializing dynamic
+Level Control server state, Apple Home slider requests now reach Plejd with
+their brightness values preserved, and dimming works on hardware. Tunable-white
+control converts Matter mireds to the Kelvin expected by Plejd's white-balance
+command. Apple Home hardware testing confirms color-temperature changes now
+work without turning the light off. The disabled bridge placeholder uses Matter
+light types so the generated command dispatcher includes Level Control and Color
+Control;
+Apple Home's `MoveToLevelWithOnOff` command was previously rejected as an
+unknown Level Control cluster. Dynamic endpoint Descriptor lists are bounded
+by the generated Matter attribute buffer size to prevent endpoint-registration
+failures.
 Unrelated BLE advertisers are ignored.
 
 ## Firmware modules
@@ -45,14 +55,14 @@ Unrelated BLE advertisers are ignored.
 `auth.c` handles the challenge-response handshake, while `plejd.c` contains
 Plejd UUIDs and LastData cryptography. `device_map.c` exposes the generated
 device and room mapping. `monitor.c` handles polling, subscriptions, state
-events, and queued encrypted control writes; `plejd_matter.cpp` initializes
-Matter and adds dynamic bridged endpoints. `main.c` initializes the crypto
-module and starts the Matter event loop. The build generates the crypto key and
-device map as separate files from local configuration.
+events, and queued encrypted On/Off, brightness, and color-temperature writes;
+`plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
+`main.c` initializes the crypto module and starts the Matter event loop. The
+build generates the crypto key and device map as separate files from local
+configuration.
 
 ## Backlog
 
-- Add tunable-white color-temperature reporting and control for supported lights.
 - Identify Plejd thermostat devices and add Matter state reporting and control.
 - Identify Plejd scenes and add Matter scene discovery and control.
 - Add unit tests for firmware behavior; configuration and Matter model
@@ -110,6 +120,9 @@ Run the focused configuration and Matter model-generation tests with:
 ```sh
 python3 scripts/test_generate_plejd_config.py
 python3 scripts/test_generate_plejd_zap.py
+cc -std=c11 -Wall -Wextra -Werror -Isrc \
+  tests/test_plejd_color_temperature.c -o /tmp/test_plejd_color_temperature
+/tmp/test_plejd_color_temperature
 ```
 
 ## Testing with chip-tool
@@ -163,7 +176,8 @@ can change if the mapped devices or endpoint configuration changes, so use the
 parts list rather than assuming an ID. On/Off commands control the real Plejd
 output. Brightness control is available only on outputs whose diagnostics
 include Plejd's `DIM` trait; test commands with care because they change the
-physical lights.
+physical lights. Tunable-white outputs with Plejd's `TEMP` trait and configured
+color-temperature ranges expose Matter color-temperature control.
 
 ### Apple Home multi-admin test
 
@@ -179,8 +193,9 @@ Scan it in Apple Home while the window is open. The development firmware may be
 marked **Uncertified** because it uses Nordic development Matter credentials;
 for a trusted test DK, choose **Add Anyway**. Apple Home discovered 34
 accessories in the verified test, and changing a physical Plejd switch updated
-the corresponding state in Apple Home. On/Off works in both directions, and
-brightness control has been hardware-verified.
+the corresponding state in Apple Home. On/Off works in both directions.
+Brightness control works after adding dynamic Level Control initialization.
+Tunable-white control changes the physical light correctly in Apple Home.
 
 ## References
 

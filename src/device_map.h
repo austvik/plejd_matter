@@ -12,6 +12,9 @@ struct plejd_device_map_entry {
 	const char *name;
 	const char *room;
 	uint8_t dimmable;
+	uint8_t tunable_white;
+	uint16_t color_temp_min_mireds;
+	uint16_t color_temp_max_mireds;
 };
 
 size_t plejd_device_map_count(void);

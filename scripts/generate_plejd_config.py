@@ -27,27 +27,58 @@ def c_string(value):
     return json.dumps(value, ensure_ascii=True)
 
 
-def output_addresses(data, device_id):
+def parse_int(value):
+    if isinstance(value, str):
+        try:
+            return int(value, 0)
+        except ValueError:
+            return int(value, 10)
+    return int(value)
+
+
+def output_mappings(data, device_id):
     outputs = data.get("outputAddress", {}).get(device_id)
     if isinstance(outputs, dict):
-        values = outputs.values()
+        entries = outputs.items()
     elif isinstance(outputs, list):
-        values = outputs
+        entries = enumerate(outputs)
     elif outputs is not None:
-        values = [outputs]
+        entries = [(0, outputs)]
     else:
         address = data.get("deviceAddress", {}).get(device_id)
-        values = [] if address is None else [address]
+        entries = [] if address is None else [(0, address)]
 
-    addresses = []
-    for value in values:
+    mappings = []
+    for output, value in entries:
         try:
-            address = int(value, 0) if isinstance(value, str) else int(value)
+            output = parse_int(output)
+            address = parse_int(value)
         except (TypeError, ValueError):
             continue
-        if 0 <= address <= 0xFF:
-            addresses.append(address)
-    return addresses
+        if 0 <= output <= 0xFF and 0 <= address <= 0xFF:
+            mappings.append((output, address))
+    return mappings
+
+
+def color_temperature_range(settings):
+    color_temperature = settings.get("colorTemperature")
+    if not isinstance(color_temperature, dict):
+        return None
+
+    try:
+        min_kelvin = parse_int(color_temperature["minTemperature"])
+        max_kelvin = parse_int(color_temperature["maxTemperature"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Invalid Plejd color temperature range") from error
+
+    if min_kelvin <= 0 or max_kelvin < min_kelvin:
+        raise ValueError("Invalid Plejd color temperature range")
+
+    min_mireds = round(1_000_000 / max_kelvin)
+    max_mireds = round(1_000_000 / min_kelvin)
+    if min_mireds == 0 or min_mireds >= max_mireds:
+        raise ValueError("Plejd color temperature range is too narrow")
+    return min_mireds, max_mireds
 
 
 def device_map(data):
@@ -56,6 +87,15 @@ def device_map(data):
         for room in data.get("rooms", [])
     }
     mapped = {}
+    settings_by_output = {}
+    for setting in data.get("outputSettings", []):
+        if not isinstance(setting, dict) or not setting.get("deviceId"):
+            continue
+        try:
+            output = parse_int(setting.get("output", 0))
+        except (TypeError, ValueError):
+            continue
+        settings_by_output[(setting["deviceId"], output)] = setting
 
     for device in data.get("devices", []):
         device_id = device.get("deviceId")
@@ -74,12 +114,22 @@ def device_map(data):
         name = device.get("title") or "Unnamed Plejd device"
         room = rooms.get(device.get("roomId"), "Unassigned")
         dimmable = bool(traits & 0x02)
-        for address in output_addresses(data, device_id):
-            mapped.setdefault(address, (name, room, dimmable))
+        for output, address in output_mappings(data, device_id):
+            temperature_range = None
+            if traits & 0x04 and dimmable:
+                setting = settings_by_output.get((device_id, output))
+                if setting is not None:
+                    temperature_range = color_temperature_range(setting)
+            tunable_white = temperature_range is not None
+            min_mireds, max_mireds = temperature_range or (0, 0)
+            mapped.setdefault(
+                address,
+                (name, room, dimmable, tunable_white, min_mireds, max_mireds),
+            )
 
     return sorted(
-        (address, name, room, dimmable)
-        for address, (name, room, dimmable) in mapped.items()
+        (address, *entry)
+        for address, entry in mapped.items()
     )
 
 
@@ -122,10 +172,19 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         f"#define PLEJD_DEVICE_MAP_COUNT {len(mappings)}",
         "static const struct plejd_device_map_entry plejd_device_map[] = {",
     ]
-    for address, name, room, dimmable in mappings:
+    for (
+        address,
+        name,
+        room,
+        dimmable,
+        tunable_white,
+        min_mireds,
+        max_mireds,
+    ) in mappings:
         map_lines.append(
             f"\t{{ {address}, {c_string(name)}, {c_string(room)}, "
-            f"{1 if dimmable else 0} }},"
+            f"{1 if dimmable else 0}, {1 if tunable_white else 0}, "
+            f"{min_mireds}, {max_mireds} }},"
         )
     map_lines.extend(["};", ""])
 

@@ -9,6 +9,8 @@
 
 #include <app-common/zap-generated/ids/Clusters.h>
 #include <app/server/Server.h>
+#include <app/clusters/color-control-server/color-control-server.h>
+#include <app/clusters/level-control/level-control.h>
 #include <app/util/attribute-storage.h>
 #include <platform/PlatformManager.h>
 
@@ -23,13 +25,27 @@
 
 LOG_MODULE_REGISTER(app, CONFIG_CHIP_APP_LOG_LEVEL);
 
+extern void emberAfLevelControlClusterServerInitCallback(chip::EndpointId endpoint);
+extern void emberAfColorControlClusterServerInitCallback(chip::EndpointId endpoint);
+
 namespace {
 
 using chip::ClusterId;
 using chip::AttributeId;
 using namespace chip::app::Clusters;
 
-DESCRIPTOR_CLUSTER_ATTRIBUTES(descriptorAttrs);
+// Dynamic descriptor arrays must fit the generated Matter attribute I/O buffer.
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(descriptorAttrs)
+DECLARE_DYNAMIC_ATTRIBUTE(Descriptor::Attributes::DeviceTypeList::Id, ARRAY,
+			  ATTRIBUTE_LARGEST, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Descriptor::Attributes::ServerList::Id, ARRAY,
+				  ATTRIBUTE_LARGEST, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Descriptor::Attributes::ClientList::Id, ARRAY,
+				  ATTRIBUTE_LARGEST, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Descriptor::Attributes::PartsList::Id, ARRAY,
+				  ATTRIBUTE_LARGEST, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Descriptor::Attributes::FeatureMap::Id, BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
 BRIDGED_DEVICE_BASIC_INFORMATION_CLUSTER_ATTRIBUTES(bridgedDeviceBasicAttrs);
 
 DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(onOffAttrs)
@@ -50,6 +66,26 @@ DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::CurrentLevel::Id, INT8U, 1, 
 	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::OffTransitionTime::Id, INT16U, 2, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::DefaultMoveRate::Id, INT8U, 1, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::FeatureMap::Id, BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
+
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(colorControlAttrs)
+DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::RemainingTime::Id, INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::ColorTemperatureMireds::Id,
+				  INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::ColorMode::Id, ENUM8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::Options::Id, BITMAP8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::EnhancedColorMode::Id, ENUM8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::ColorCapabilities::Id, BITMAP16, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::ColorTempPhysicalMinMireds::Id,
+				  INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::ColorTempPhysicalMaxMireds::Id,
+				  INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::CoupleColorTempToLevelMinMireds::Id,
+				  INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::StartUpColorTemperatureMireds::Id,
+				  INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::FeatureMap::Id, BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(ColorControl::Attributes::ClusterRevision::Id, INT16U, 2, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
 
 constexpr chip::CommandId onOffIncomingCommands[] = {
@@ -74,6 +110,14 @@ constexpr chip::CommandId levelControlIncomingCommands[] = {
 	chip::kInvalidCommandId,
 };
 
+constexpr chip::CommandId colorControlIncomingCommands[] = {
+	ColorControl::Commands::MoveToColorTemperature::Id,
+	ColorControl::Commands::StopMoveStep::Id,
+	ColorControl::Commands::MoveColorTemperature::Id,
+	ColorControl::Commands::StepColorTemperature::Id,
+	chip::kInvalidCommandId,
+};
+
 DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedLightClusters)
 DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 			onOffIncomingCommands, nullptr),
@@ -93,11 +137,28 @@ DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
 
+DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedTunableWhiteLightClusters)
+DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
+			onOffIncomingCommands, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(LevelControl::Id, levelControlAttrs,
+				ZAP_CLUSTER_MASK(SERVER), levelControlIncomingCommands,
+				nullptr),
+	DECLARE_DYNAMIC_CLUSTER(ColorControl::Id, colorControlAttrs,
+				ZAP_CLUSTER_MASK(SERVER), colorControlIncomingCommands,
+				nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id, bridgedDeviceBasicAttrs,
+				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER_LIST_END;
+
 DECLARE_DYNAMIC_ENDPOINT(bridgedLightEndpoint, bridgedLightClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedDimmableLightEndpoint, bridgedDimmableLightClusters);
+DECLARE_DYNAMIC_ENDPOINT(bridgedTunableWhiteLightEndpoint,
+			 bridgedTunableWhiteLightClusters);
 
 constexpr uint8_t kBridgedOnOffEndpointVersion = 3;
 constexpr chip::DeviceTypeId kDimmableLightDeviceType = 0x0101;
+constexpr chip::DeviceTypeId kColorTemperatureLightDeviceType = 0x010c;
 constexpr chip::EndpointId kAggregatorEndpointId = 1;
 constexpr size_t kAddressCount = 256;
 
@@ -114,22 +175,41 @@ constexpr EmberAfDeviceType kBridgedDimmableLightDeviceTypes[] = {
 	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
 };
 
+constexpr EmberAfDeviceType kBridgedColorTemperatureLightDeviceTypes[] = {
+	{ kColorTemperatureLightDeviceType, 1 },
+	{ static_cast<chip::DeviceTypeId>(Nrf::MatterBridgedDevice::DeviceType::BridgedNode),
+	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
+};
+
 constexpr size_t kLightDataVersionSize = MATTER_ARRAY_SIZE(bridgedLightClusters);
 constexpr size_t kDimmableLightDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedDimmableLightClusters);
+constexpr size_t kTunableWhiteLightDataVersionSize =
+	MATTER_ARRAY_SIZE(bridgedTunableWhiteLightClusters);
 
 class PlejdOnOffLight final : public Nrf::MatterBridgedDevice {
 public:
-	PlejdOnOffLight(const char *uniqueId, const char *nodeLabel, bool dimmable)
-		: MatterBridgedDevice(uniqueId, nodeLabel), mDimmable(dimmable)
+	PlejdOnOffLight(const char *uniqueId, const char *nodeLabel, bool dimmable,
+			bool tunableWhite, uint16_t colorTempMinMireds,
+			uint16_t colorTempMaxMireds)
+		: MatterBridgedDevice(uniqueId, nodeLabel), mDimmable(dimmable),
+		  mTunableWhite(tunableWhite),
+		  mColorTempMinMireds(colorTempMinMireds),
+		  mColorTempMaxMireds(colorTempMaxMireds),
+		  mColorTemperatureMireds((colorTempMinMireds + colorTempMaxMireds) / 2U)
 	{
-		mDataVersionSize = mDimmable ? kDimmableLightDataVersionSize :
-						     kLightDataVersionSize;
-		mEp = mDimmable ? &bridgedDimmableLightEndpoint :
-				   &bridgedLightEndpoint;
-		mDeviceTypeList = mDimmable ? kBridgedDimmableLightDeviceTypes :
+		mDataVersionSize = mTunableWhite ? kTunableWhiteLightDataVersionSize :
+				  mDimmable ? kDimmableLightDataVersionSize :
+					      kLightDataVersionSize;
+		mEp = mTunableWhite ? &bridgedTunableWhiteLightEndpoint :
+		      mDimmable ? &bridgedDimmableLightEndpoint :
+				  &bridgedLightEndpoint;
+		mDeviceTypeList = mTunableWhite ? kBridgedColorTemperatureLightDeviceTypes :
+				  mDimmable ? kBridgedDimmableLightDeviceTypes :
 					      kBridgedOnOffDeviceTypes;
-		mDeviceTypeListSize = mDimmable ?
+		mDeviceTypeListSize = mTunableWhite ?
+					      MATTER_ARRAY_SIZE(kBridgedColorTemperatureLightDeviceTypes) :
+				      mDimmable ?
 					      MATTER_ARRAY_SIZE(kBridgedDimmableLightDeviceTypes) :
 					      MATTER_ARRAY_SIZE(kBridgedOnOffDeviceTypes);
 		mDataVersion = static_cast<chip::DataVersion *>(
@@ -143,7 +223,8 @@ public:
 
 	uint16_t GetDeviceType() const override
 	{
-		return mDimmable ? kDimmableLightDeviceType :
+		return mTunableWhite ? kColorTemperatureLightDeviceType :
+		       mDimmable ? kDimmableLightDeviceType :
 				   Nrf::MatterBridgedDevice::DeviceType::OnOffLight;
 	}
 
@@ -152,6 +233,9 @@ public:
 	{
 		if (clusterId == LevelControl::Id && mDimmable) {
 			return HandleReadLevelControl(attributeId, buffer, maxReadLength);
+		}
+		if (clusterId == ColorControl::Id && mTunableWhite) {
+			return HandleReadColorControl(attributeId, buffer, maxReadLength);
 		}
 		if (clusterId == OnOff::Id) {
 			switch (attributeId) {
@@ -203,6 +287,44 @@ public:
 			mCurrentLevel = *buffer;
 			return CHIP_NO_ERROR;
 		}
+		if (mTunableWhite && clusterId == ColorControl::Id) {
+			switch (attributeId) {
+			case ColorControl::Attributes::ColorTemperatureMireds::Id:
+				if (size == sizeof(mColorTemperatureMireds)) {
+					std::memcpy(&mColorTemperatureMireds, buffer,
+						    size);
+					return CHIP_NO_ERROR;
+				}
+				break;
+			case ColorControl::Attributes::ColorMode::Id:
+				if (size == sizeof(mColorMode)) {
+					std::memcpy(&mColorMode, buffer, size);
+					return CHIP_NO_ERROR;
+				}
+				break;
+			case ColorControl::Attributes::EnhancedColorMode::Id:
+				if (size == sizeof(mEnhancedColorMode)) {
+					std::memcpy(&mEnhancedColorMode, buffer,
+						    size);
+					return CHIP_NO_ERROR;
+				}
+				break;
+			case ColorControl::Attributes::RemainingTime::Id:
+				if (size == sizeof(mColorRemainingTime)) {
+					std::memcpy(&mColorRemainingTime, buffer,
+						    size);
+					return CHIP_NO_ERROR;
+				}
+				break;
+			case ColorControl::Attributes::StartUpColorTemperatureMireds::Id:
+				if (size == sizeof(mStartupColorTemperatureMireds)) {
+					std::memcpy(&mStartupColorTemperatureMireds,
+						    buffer, size);
+					return CHIP_NO_ERROR;
+				}
+				break;
+			}
+		}
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 	}
 
@@ -224,6 +346,12 @@ public:
 		    attributeId == LevelControl::Attributes::CurrentLevel::Id &&
 		    data != nullptr && dataSize == sizeof(mCurrentLevel)) {
 			mCurrentLevel = *static_cast<uint8_t *>(data);
+			return CHIP_NO_ERROR;
+		}
+		if (mTunableWhite && clusterId == ColorControl::Id &&
+		    attributeId == ColorControl::Attributes::ColorTemperatureMireds::Id &&
+		    data != nullptr && dataSize == sizeof(mColorTemperatureMireds)) {
+			std::memcpy(&mColorTemperatureMireds, data, dataSize);
 			return CHIP_NO_ERROR;
 		}
 		return CHIP_ERROR_INVALID_ARGUMENT;
@@ -293,16 +421,90 @@ private:
 		}
 	}
 
+	CHIP_ERROR HandleReadColorControl(AttributeId attributeId, uint8_t *buffer,
+					  uint16_t maxReadLength)
+	{
+		switch (attributeId) {
+		case ColorControl::Attributes::RemainingTime::Id:
+			return CopyAttribute(&mColorRemainingTime,
+					     sizeof(mColorRemainingTime), buffer,
+					     maxReadLength);
+		case ColorControl::Attributes::ColorTemperatureMireds::Id:
+			return CopyAttribute(&mColorTemperatureMireds,
+					     sizeof(mColorTemperatureMireds), buffer,
+					     maxReadLength);
+		case ColorControl::Attributes::ColorMode::Id:
+			return CopyAttribute(&mColorMode, sizeof(mColorMode), buffer,
+					     maxReadLength);
+		case ColorControl::Attributes::Options::Id: {
+			const uint8_t options = 0;
+			return CopyAttribute(&options, sizeof(options), buffer,
+					     maxReadLength);
+		}
+		case ColorControl::Attributes::EnhancedColorMode::Id:
+			return CopyAttribute(&mEnhancedColorMode,
+					     sizeof(mEnhancedColorMode), buffer,
+					     maxReadLength);
+		case ColorControl::Attributes::ColorCapabilities::Id: {
+			const uint16_t capabilities = 0x0010;
+			return CopyAttribute(&capabilities, sizeof(capabilities),
+					     buffer, maxReadLength);
+		}
+		case ColorControl::Attributes::ColorTempPhysicalMinMireds::Id:
+			return CopyAttribute(&mColorTempMinMireds,
+					     sizeof(mColorTempMinMireds), buffer,
+					     maxReadLength);
+		case ColorControl::Attributes::ColorTempPhysicalMaxMireds::Id:
+			return CopyAttribute(&mColorTempMaxMireds,
+					     sizeof(mColorTempMaxMireds), buffer,
+					     maxReadLength);
+		case ColorControl::Attributes::CoupleColorTempToLevelMinMireds::Id: {
+			const uint16_t minMireds = 0;
+			return CopyAttribute(&minMireds, sizeof(minMireds), buffer,
+					     maxReadLength);
+		}
+		case ColorControl::Attributes::StartUpColorTemperatureMireds::Id:
+			return CopyAttribute(&mStartupColorTemperatureMireds,
+					     sizeof(mStartupColorTemperatureMireds),
+					     buffer, maxReadLength);
+		case ColorControl::Attributes::FeatureMap::Id: {
+			const uint32_t featureMap = 0x10;
+			return CopyAttribute(&featureMap, sizeof(featureMap), buffer,
+					     maxReadLength);
+		}
+		case ColorControl::Attributes::ClusterRevision::Id: {
+			const uint16_t revision = 7;
+			return CopyAttribute(&revision, sizeof(revision), buffer,
+					     maxReadLength);
+		}
+		default:
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+	}
+
 	bool mDimmable;
+	bool mTunableWhite;
 	bool mOnOff{ false };
 	uint8_t mCurrentLevel{ 254 };
+	uint16_t mColorTempMinMireds;
+	uint16_t mColorTempMaxMireds;
+	uint16_t mColorTemperatureMireds;
+	uint16_t mStartupColorTemperatureMireds{ UINT16_MAX };
+	uint16_t mColorRemainingTime{ 0 };
+	ColorControl::ColorModeEnum mColorMode{
+		ColorControl::ColorModeEnum::kColorTemperatureMireds
+	};
+	ColorControl::EnhancedColorModeEnum mEnhancedColorMode{
+		ColorControl::EnhancedColorModeEnum::kColorTemperatureMireds
+	};
 };
 
 class PlejdOnOffProvider final : public Nrf::BridgedDeviceDataProvider {
 public:
-	PlejdOnOffProvider(uint8_t address, bool dimmable)
+	PlejdOnOffProvider(uint8_t address, bool dimmable, bool tunableWhite)
 		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mAddress(address), mDimmable(dimmable)
+		  mAddress(address), mDimmable(dimmable),
+		  mTunableWhite(tunableWhite)
 	{
 	}
 
@@ -321,8 +523,15 @@ public:
 		}
 		if (clusterId == OnOff::Id &&
 		    attributeId == OnOff::Attributes::OnOff::Id) {
-			return MapMonitorError(plejd_monitor_write_output(
-				mAddress, *buffer != 0U, false, 0));
+			const bool on = *buffer != 0U;
+			LOG_INF("Matter->Plejd OnOff request: address=%u on=%u",
+				mAddress, on);
+			const int error = plejd_monitor_write_output(
+				mAddress, on, false, 0);
+			if (error == 0) {
+				mOnOff = on;
+			}
+			return MapMonitorError(error);
 		}
 		if (clusterId == LevelControl::Id &&
 		    attributeId == LevelControl::Attributes::CurrentLevel::Id) {
@@ -332,8 +541,22 @@ public:
 			const uint8_t matterLevel = *buffer;
 			const uint8_t plejdLevel = static_cast<uint8_t>(
 				(static_cast<uint16_t>(matterLevel) * 255U) / 254U);
+			LOG_INF("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
+				mAddress, mOnOff, matterLevel, plejdLevel);
 			return MapMonitorError(plejd_monitor_write_output(
-				mAddress, matterLevel != 0U, true, plejdLevel));
+				mAddress, mOnOff, true, plejdLevel));
+		}
+		if (clusterId == ColorControl::Id &&
+		    attributeId == ColorControl::Attributes::ColorTemperatureMireds::Id) {
+			if (!mTunableWhite) {
+				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+			}
+			uint16_t mireds;
+			std::memcpy(&mireds, buffer, sizeof(mireds));
+			LOG_INF("Matter->Plejd ColorTemperature request: address=%u mireds=%u",
+				mAddress, mireds);
+			return MapMonitorError(
+				plejd_monitor_write_color_temperature(mAddress, mireds));
 		}
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 	}
@@ -364,6 +587,18 @@ public:
 				  &mReachable, sizeof(mReachable));
 	}
 
+	void SetColorTemperature(uint16_t mireds)
+	{
+		if (!mTunableWhite) {
+			return;
+		}
+		mColorTemperatureMireds = mireds;
+		NotifyUpdateState(
+			ColorControl::Id,
+			ColorControl::Attributes::ColorTemperatureMireds::Id,
+			&mColorTemperatureMireds, sizeof(mColorTemperatureMireds));
+	}
+
 private:
 	static CHIP_ERROR MapMonitorError(int error)
 	{
@@ -385,8 +620,10 @@ private:
 
 	uint8_t mAddress;
 	bool mDimmable;
+	bool mTunableWhite;
 	bool mOnOff{ false };
 	uint8_t mLevel{ 254 };
+	uint16_t mColorTemperatureMireds{ 250 };
 	bool mReachable{ true };
 };
 
@@ -403,6 +640,8 @@ struct OutputUpdate {
 	bool updateLevel;
 	bool updateReachability;
 	bool reachable;
+	bool updateColorTemperature;
+	uint16_t colorTemperatureMireds;
 };
 
 void ApplyUpdate(intptr_t context)
@@ -418,6 +657,10 @@ void ApplyUpdate(intptr_t context)
 		sProviders[update->address]->SetState(update->on,
 						      update->updateLevel,
 						      update->level);
+		if (update->updateColorTemperature) {
+			sProviders[update->address]->SetColorTemperature(
+				update->colorTemperatureMireds);
+		}
 	}
 
 	chip::Platform::Delete(update);
@@ -458,17 +701,27 @@ CHIP_ERROR AddMappedLights()
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;
 		}
+		const bool dimmable = entry->dimmable != 0U;
+		const bool tunableWhite = entry->tunable_white != 0U;
+		if (tunableWhite &&
+		    (!dimmable || entry->color_temp_min_mireds == 0U ||
+		     entry->color_temp_min_mireds >= entry->color_temp_max_mireds)) {
+			LOG_ERR("Invalid Plejd color temperature range for address %u",
+				entry->address);
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
 
 		char uniqueId[Nrf::MatterBridgedDevice::kUniqueIDSize]{};
 		char nodeLabel[Nrf::MatterBridgedDevice::kNodeLabelSize]{};
 		std::snprintf(uniqueId, sizeof(uniqueId), "plejd-%02X", entry->address);
 		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", entry->name);
 
-		const bool dimmable = entry->dimmable != 0U;
 		auto *device = chip::Platform::New<PlejdOnOffLight>(
-			uniqueId, nodeLabel, dimmable);
+			uniqueId, nodeLabel, dimmable, tunableWhite,
+			entry->color_temp_min_mireds,
+			entry->color_temp_max_mireds);
 		auto *provider = chip::Platform::New<PlejdOnOffProvider>(
-			entry->address, dimmable);
+			entry->address, dimmable, tunableWhite);
 		if (device == nullptr || provider == nullptr || !device->IsReady()) {
 			chip::Platform::Delete(device);
 			chip::Platform::Delete(provider);
@@ -485,11 +738,21 @@ CHIP_ERROR AddMappedLights()
 			return err;
 		}
 
+		if (dimmable) {
+			emberAfLevelControlClusterServerInitCallback(
+				device->GetEndpointId());
+		}
+		if (tunableWhite) {
+			emberAfColorControlClusterServerInitCallback(
+				device->GetEndpointId());
+		}
+
 		sProviders[entry->address] = provider;
 		provider->SetReachable(false);
 		LOG_INF("Added %s Matter light endpoint for %s (Plejd address %u)",
-			dimmable ? "dimmable" : "on/off", nodeLabel,
-			entry->address);
+			tunableWhite ? "tunable-white" :
+			dimmable ? "dimmable" : "on/off",
+			nodeLabel, entry->address);
 	}
 
 	return CHIP_NO_ERROR;
@@ -596,6 +859,13 @@ extern "C" void plejd_matter_update_output(uint8_t address, bool on,
 {
 	(void)ScheduleUpdate(OutputUpdate{ address, on, level, update_level,
 					   false, false });
+}
+
+extern "C" void plejd_matter_update_color_temperature(uint8_t address,
+						      uint16_t mireds)
+{
+	(void)ScheduleUpdate(OutputUpdate{ address, false, 0, false, false,
+					   false, true, mireds });
 }
 
 extern "C" void plejd_matter_set_reachable(bool reachable)

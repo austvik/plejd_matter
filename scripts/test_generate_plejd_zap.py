@@ -11,7 +11,8 @@ class GeneratePlejdMatterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             bridge_path = temp_path / "bridge.zap"
-            light_path = temp_path / "light_bulb.zap"
+            dimmable_path = temp_path / "dimmable.zap"
+            tunable_white_path = temp_path / "tunable_white.zap"
             output_path = temp_path / "generated" / "bridge.zap"
             bridge_path.write_text(
                 '{"endpointTypes": ['
@@ -27,14 +28,22 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 '"endpointTypeIndex": 2}]}',
                 encoding="utf-8",
             )
-            light_path.write_text(
+            dimmable_path.write_text(
                 '{"endpointTypes": ['
                 '{"id": 1, "deviceTypeName": "MA-dimmablelight", '
                 '"clusters": [{"name": "Level Control"}]}]}',
                 encoding="utf-8",
             )
+            tunable_white_path.write_text(
+                '{"endpointTypes": ['
+                '{"id": 1, "deviceTypeName": "MA-colortemperaturelight", '
+                '"clusters": [{"name": "Color Control"}]}]}',
+                encoding="utf-8",
+            )
 
-            generate_zap(bridge_path, light_path, output_path)
+            generate_zap(
+                bridge_path, dimmable_path, tunable_white_path, output_path
+            )
 
             result = json.loads(output_path.read_text(encoding="utf-8"))
             placeholder = next(
@@ -43,19 +52,26 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 if endpoint["endpointId"] == 2
             )
             self.assertEqual(
-                placeholder["endpointTypeName"], "MA-dimmablelight"
+                placeholder["endpointTypeName"], "MA-colortemperaturelight"
             )
-            self.assertEqual(placeholder["endpointTypeIndex"], 3)
             self.assertEqual(
                 result["endpointTypes"][3]["clusters"][0]["name"],
                 "Level Control",
             )
+            self.assertEqual(
+                placeholder["endpointTypeIndex"], 4
+            )
+            self.assertEqual(
+                result["endpointTypes"][4]["clusters"][0]["name"],
+                "Color Control",
+            )
 
-    def test_adds_level_control_cluster_and_server_definition(self):
+    def test_adds_light_clusters_and_server_definitions(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             bridge_path = temp_path / "bridge.matter"
-            light_path = temp_path / "light_bulb.matter"
+            dimmable_path = temp_path / "dimmable.matter"
+            tunable_white_path = temp_path / "tunable_white.matter"
             output_path = temp_path / "generated" / "bridge.matter"
             bridge_path.write_text(
                 "cluster OnOff = 6 {\n  command On(): DefaultSuccess = 1;\n}\n"
@@ -67,7 +83,7 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            light_path.write_text(
+            dimmable_path.write_text(
                 "cluster LevelControl = 8 {\n"
                 "  request struct MoveRequest {\n"
                 "    int8u mode = 0;\n"
@@ -79,44 +95,75 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
+            tunable_white_path.write_text(
+                "cluster ColorControl = 768 {\n"
+                "  command MoveToColorTemperature(): DefaultSuccess = 10;\n"
+                "}\n"
+                "server cluster ColorControl {\n"
+                "  handle command MoveToColorTemperature;\n"
+                "}\n",
+                encoding="utf-8",
+            )
 
-            generate_matter(bridge_path, light_path, output_path)
+            generate_matter(
+                bridge_path, dimmable_path, tunable_white_path, output_path
+            )
 
             result = output_path.read_text(encoding="utf-8")
             self.assertIn("server cluster OnOff", result)
             self.assertIn("cluster LevelControl = 8", result)
             self.assertIn("server cluster LevelControl", result)
+            self.assertIn("cluster ColorControl = 768", result)
+            self.assertIn("server cluster ColorControl", result)
             self.assertEqual(result.count("server cluster LevelControl"), 1)
+            self.assertEqual(result.count("server cluster ColorControl"), 1)
             self.assertLess(
                 result.index("cluster LevelControl = 8"),
+                result.index("endpoint 2"),
+            )
+            self.assertLess(
+                result.index("cluster ColorControl = 768"),
                 result.index("endpoint 2"),
             )
             self.assertGreater(
                 result.index("server cluster LevelControl"),
                 result.index("endpoint 2"),
             )
+            self.assertGreater(
+                result.index("server cluster ColorControl"),
+                result.index("endpoint 2"),
+            )
             self.assertIn(
-                "device type ma_dimmablelight = 257, version 3;",
+                "device type ma_colortemperaturelight = 268, version 1;",
                 result,
             )
 
-    def test_rejects_duplicate_level_control_definition(self):
+    def test_rejects_duplicate_light_cluster_definition(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             bridge_path = temp_path / "bridge.matter"
-            light_path = temp_path / "light_bulb.matter"
+            dimmable_path = temp_path / "dimmable.matter"
+            tunable_white_path = temp_path / "tunable_white.matter"
             bridge_path.write_text(
                 "cluster LevelControl = 8 {}\n", encoding="utf-8"
             )
-            light_path.write_text(
+            dimmable_path.write_text(
                 "cluster LevelControl = 8 {}\n"
                 "server cluster LevelControl {}\n",
+                encoding="utf-8",
+            )
+            tunable_white_path.write_text(
+                "cluster ColorControl = 768 {}\n"
+                "server cluster ColorControl {}\n",
                 encoding="utf-8",
             )
 
             with self.assertRaisesRegex(ValueError, "already defines"):
                 generate_matter(
-                    bridge_path, light_path, temp_path / "output.matter"
+                    bridge_path,
+                    dimmable_path,
+                    tunable_white_path,
+                    temp_path / "output.matter",
                 )
 
 

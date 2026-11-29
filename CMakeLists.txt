@@ -29,6 +29,10 @@ set(PLEJD_DIMMABLE_LIGHT_ZAP_FILE
 	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/light_bulb/src/default_zap/light_bulb.zap")
 set(PLEJD_DIMMABLE_LIGHT_MATTER_FILE
 	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/light_bulb/src/default_zap/light_bulb.matter")
+set(PLEJD_TUNABLE_WHITE_LIGHT_ZAP_FILE
+	"${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/examples/chef/devices/rootnode_colortemperaturelight_hbUnzYVeyn.zap")
+set(PLEJD_TUNABLE_WHITE_LIGHT_MATTER_FILE
+	"${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/examples/chef/devices/rootnode_colortemperaturelight_hbUnzYVeyn.matter")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PLEJD_ENV_FILE}"
@@ -38,7 +42,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PLEJD_BRIDGE_ZAP_FILE}"
 	"${PLEJD_BRIDGE_MATTER_FILE}"
 	"${PLEJD_DIMMABLE_LIGHT_ZAP_FILE}"
-	"${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}")
+	"${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}"
+	"${PLEJD_TUNABLE_WHITE_LIGHT_ZAP_FILE}"
+	"${PLEJD_TUNABLE_WHITE_LIGHT_MATTER_FILE}")
 
 file(MAKE_DIRECTORY "${PLEJD_GENERATED_DIR}")
 execute_process(
@@ -46,9 +52,11 @@ execute_process(
 		"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_plejd_zap.py"
 		--bridge-zap "${PLEJD_BRIDGE_ZAP_FILE}"
 		--dimmable-light-zap "${PLEJD_DIMMABLE_LIGHT_ZAP_FILE}"
+		--tunable-white-light-zap "${PLEJD_TUNABLE_WHITE_LIGHT_ZAP_FILE}"
 		--output "${PLEJD_ZAP_FILE}"
 		--bridge-matter "${PLEJD_BRIDGE_MATTER_FILE}"
 		--dimmable-light-matter "${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}"
+		--tunable-white-light-matter "${PLEJD_TUNABLE_WHITE_LIGHT_MATTER_FILE}"
 		--output-matter "${PLEJD_GENERATED_DIR}/bridge.matter"
 	RESULT_VARIABLE PLEJD_ZAP_RESULT
 	ERROR_VARIABLE PLEJD_ZAP_ERROR
