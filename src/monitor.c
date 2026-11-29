@@ -17,6 +17,14 @@
 LOG_MODULE_REGISTER(plejd_monitor, LOG_LEVEL_INF);
 
 #define MAX_TRACKED_BUTTONS 32
+#define PLEJD_CONTROL_QUEUE_DEPTH 8
+
+struct plejd_control_request {
+	uint8_t address;
+	uint8_t level;
+	bool on;
+	bool set_level;
+};
 
 static struct bt_conn *plejd_conn;
 static struct plejd_gatt_handles gatt_handles;
@@ -42,6 +50,7 @@ static bool button_poll_again;
 static struct bt_gatt_discover_params discover_params;
 static struct bt_gatt_write_params write_params;
 static struct bt_gatt_write_params button_write_params;
+static struct bt_gatt_write_params control_write_params;
 static struct bt_gatt_subscribe_params lightlevel_subscribe_params;
 static struct bt_gatt_subscribe_params lastdata_subscribe_params;
 static uint8_t lightlevel_poll_value = 0x01;
@@ -49,12 +58,20 @@ static const uint8_t button_poll_payload[] = {
 	0x00, 0x01, 0x10, 0x00, PLEJD_CMD_EVENT_PREPARE,
 };
 static uint8_t encrypted_button_poll_payload[sizeof(button_poll_payload)];
+static struct plejd_control_request active_control_request;
+static uint8_t control_write_payload[8];
+static uint8_t encrypted_control_write_payload[sizeof(control_write_payload)];
+static bool control_write_pending;
+static struct k_work control_write_work;
+K_MSGQ_DEFINE(control_write_queue, sizeof(struct plejd_control_request),
+	      PLEJD_CONTROL_QUEUE_DEPTH, 4);
 
 static void disconnect_current(void);
 static void start_lightlevel_subscription(void);
 static void start_lastdata_subscription(void);
 static void poll_lightlevels(struct k_work *work);
 static int start_button_poll(void);
+static void process_control_write(struct k_work *work);
 static void lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
 				  struct bt_gatt_subscribe_params *params);
 
@@ -91,21 +108,41 @@ static void log_plejd_state(uint8_t address, bool on, bool dim_available,
 	}
 }
 
-static void report_output_state(uint8_t address, bool on)
+static uint8_t plejd_dim_to_matter_level(uint16_t dim)
+{
+	uint8_t level = (uint8_t)(dim >> 8);
+
+	return level > 254U ? 254U : level;
+}
+
+static void report_output_state(uint8_t address, bool on, bool dim_available,
+				uint16_t dim, const char *source)
 {
 	bool known = lightlevel_state_known[address];
-	bool changed = known && lightlevel_state_on[address] != on;
+	bool changed = !known || lightlevel_state_on[address] != on;
+	const struct plejd_device_map_entry *device =
+		find_device_by_address(address);
+	bool level_changed = dim_available &&
+		(!lightlevel_dim_known[address] ||
+		 lightlevel_state_dim[address] != dim);
 
-	if (known && !changed) {
+	if (!changed && !level_changed) {
 		return;
 	}
 
 	lightlevel_state_known[address] = true;
 	lightlevel_state_on[address] = on;
-	plejd_matter_update_output(address, on);
+	if (dim_available) {
+		lightlevel_dim_known[address] = true;
+		lightlevel_state_dim[address] = dim;
+	}
+	plejd_matter_update_output(address, on,
+				   plejd_dim_to_matter_level(dim),
+				   dim_available && device != NULL &&
+					   device->dimmable != 0U);
 	log_plejd_state(address, on, lightlevel_dim_known[address],
-			lightlevel_state_dim[address], "lastdata",
-			changed ? "changed" : "initial");
+			lightlevel_state_dim[address], source,
+			known ? "changed" : "initial");
 }
 
 static bool button_was_double_clicked(uint8_t address, uint8_t button)
@@ -172,6 +209,8 @@ static uint8_t lightlevel_notified(struct bt_conn *conn,
 			       (lightlevel_state_on[address] != on ||
 				!lightlevel_dim_known[address] ||
 				lightlevel_state_dim[address] != dim);
+		const struct plejd_device_map_entry *device =
+			find_device_by_address(address);
 
 		if (known && !changed) {
 			continue;
@@ -181,7 +220,9 @@ static uint8_t lightlevel_notified(struct bt_conn *conn,
 		lightlevel_state_on[address] = on;
 		lightlevel_dim_known[address] = true;
 		lightlevel_state_dim[address] = dim;
-		plejd_matter_update_output(address, on);
+		plejd_matter_update_output(
+			address, on, plejd_dim_to_matter_level(dim),
+			device != NULL && device->dimmable != 0U);
 		log_plejd_state(address, on, true, dim, "lightlevel",
 				changed ? "changed" : "initial");
 	}
@@ -253,16 +294,23 @@ static uint8_t lastdata_notified(struct bt_conn *conn,
 
 		uint8_t address = decoded[0];
 		bool on = decoded[5] != 0U;
+		bool dim_available =
+			command != PLEJD_CMD_GROUP_OUTPUT_STATE && length >= 8U;
+		uint16_t dim = dim_available ?
+			(uint16_t)decoded[7] << 8 : 0U;
 
 		if (address == 0U) {
 			for (size_t i = 0; i < plejd_device_map_count(); i++) {
 				const struct plejd_device_map_entry *device =
 					plejd_device_map_at(i);
 
-				report_output_state(device->address, on);
+				report_output_state(device->address, on,
+						    dim_available, dim,
+						    "lastdata");
 			}
 		} else {
-			report_output_state(address, on);
+			report_output_state(address, on, dim_available, dim,
+					    "lastdata");
 		}
 	}
 
@@ -373,6 +421,116 @@ static int start_button_poll(void)
 	}
 
 	return err;
+}
+
+static void control_write_complete(struct bt_conn *conn, uint8_t err,
+				   struct bt_gatt_write_params *params)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(params);
+
+	control_write_pending = false;
+	if (err) {
+		LOG_ERR("Plejd output control write failed for address %u: %u",
+			active_control_request.address, err);
+	} else {
+		LOG_INF("Plejd output control write completed: address %u on %u "
+			"level %u (set_level %u)",
+			active_control_request.address, active_control_request.on,
+			active_control_request.level,
+			active_control_request.set_level);
+	}
+
+	(void)k_work_submit(&control_write_work);
+}
+
+static void process_control_write(struct k_work *work)
+{
+	struct plejd_control_request request;
+	size_t length;
+
+	ARG_UNUSED(work);
+
+	if (control_write_pending ||
+	    k_msgq_get(&control_write_queue, &request, K_NO_WAIT) != 0) {
+		return;
+	}
+
+	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
+		LOG_ERR("Dropping Plejd output control request while disconnected");
+		return;
+	}
+
+	active_control_request = request;
+	control_write_payload[0] = request.address;
+	control_write_payload[1] = 0x01;
+	control_write_payload[2] = 0x10;
+	control_write_payload[3] = 0x00;
+	control_write_payload[4] = request.set_level ?
+		(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE_AND_LEVEL :
+		(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE;
+	control_write_payload[5] = request.on ? 0x01 : 0x00;
+	length = 6U;
+	if (request.set_level) {
+		control_write_payload[6] = request.level;
+		control_write_payload[7] = request.level;
+		length = 8U;
+	}
+
+	if (plejd_crypt_lastdata(bt_conn_get_dst(plejd_conn),
+				 control_write_payload, length,
+				 encrypted_control_write_payload)) {
+		LOG_ERR("Could not encrypt Plejd output control for address %u",
+			request.address);
+		(void)k_work_submit(&control_write_work);
+		return;
+	}
+
+	memset(&control_write_params, 0, sizeof(control_write_params));
+	control_write_params.func = control_write_complete;
+	control_write_params.handle = gatt_handles.data;
+	control_write_params.data = encrypted_control_write_payload;
+	control_write_params.length = (uint16_t)length;
+	control_write_pending = true;
+
+	int err = bt_gatt_write(plejd_conn, &control_write_params);
+	if (err) {
+		control_write_pending = false;
+		LOG_ERR("Queuing Plejd output control failed for address %u: %d",
+			request.address, err);
+		(void)k_work_submit(&control_write_work);
+	}
+}
+
+int plejd_monitor_write_output(uint8_t address, bool on, bool set_level,
+			       uint8_t level)
+{
+	const struct plejd_device_map_entry *device =
+		find_device_by_address(address);
+	if (device == NULL) {
+		return -ENOENT;
+	}
+	if (set_level && device->dimmable == 0U) {
+		return -ENOTSUP;
+	}
+	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
+		return -ENOTCONN;
+	}
+
+	struct plejd_control_request request = {
+		.address = address,
+		.level = level,
+		.on = on,
+		.set_level = set_level,
+	};
+	int err = k_msgq_put(&control_write_queue, &request, K_NO_WAIT);
+	if (err != 0) {
+		LOG_ERR("Plejd output control queue is full");
+		return -ENOBUFS;
+	}
+
+	(void)k_work_submit(&control_write_work);
+	return 0;
 }
 
 static void subscribe_lightlevel(uint16_t ccc_handle)
@@ -502,10 +660,8 @@ static void lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
 	plejd_matter_set_reachable(true);
 	LOG_INF("Subscribed to Plejd light-level notifications");
 	if (start_lightlevel_poll()) {
-		disconnect_current();
-		return;
+		LOG_WRN("Keeping Plejd connection; light-level poll will retry");
 	}
-
 	k_work_schedule(&lightlevel_poll_work,
 			K_MSEC(PLEJD_STATE_POLL_INTERVAL_MS));
 }
@@ -551,6 +707,7 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 
 	plejd_auth_cancel(conn);
 	monitor_active = false;
+	k_msgq_purge(&control_write_queue);
 	plejd_matter_set_reachable(false);
 	k_work_cancel_delayable(&lightlevel_poll_work);
 	button_poll_pending = false;
@@ -561,5 +718,6 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 int plejd_monitor_init(void)
 {
 	k_work_init_delayable(&lightlevel_poll_work, poll_lightlevels);
+	k_work_init(&control_write_work, process_control_write);
 	return 0;
 }

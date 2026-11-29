@@ -1,8 +1,8 @@
 # Plejd Matter Gateway
 
-A gateway that reads device state from a Plejd Bluetooth Mesh and exposes it to
-Matter. The initial focus is a read-only bridge for lights; thermostats and
-write support are planned for later phases.
+A gateway that reads and controls Plejd Bluetooth Mesh lights through Matter.
+Mapped outputs support On/Off; outputs marked dimmable by Plejd also expose
+brightness control.
 
 ## Target hardware
 
@@ -15,8 +15,9 @@ write support are planned for later phases.
 1. Set up and verify the NCS development project for the target hardware.
 2. Discover Plejd devices over BLE and read light state using pyplejd's
    BLE-protocol reference (without its cloud code).
-3. Expose mapped lights and their on/off state through a read-only Matter bridge.
-4. Add thermostat support and Matter-to-Plejd write control.
+3. Expose mapped light state and Plejd connection reachability through Matter.
+4. Implement and hardware-verify Matter On/Off and brightness control for
+   mapped light outputs.
 
 The firmware scans for BLE advertisers named `P mesh`, trying another device
 if a connection attempt fails. It authenticates with `PLEJD_CRYPTO_KEY`,
@@ -24,14 +25,18 @@ subscribes to light-level and LastData notifications, and requests light states
 every five seconds. It decrypts LastData state and button events, maps output
 addresses to device and room names from Home Assistant diagnostics, and logs
 state changes plus button press/release events. Two presses within 500 ms are
-marked as a double-click heuristic. Matter now creates a bridged On/Off light
-endpoint for every mapped output, reports state changes and Plejd connection
-reachability, and supports Wi-Fi commissioning through the nRF7002. The Matter
-endpoints are read-only: the firmware does not send light control commands.
+marked as a double-click heuristic. Matter creates a bridged light endpoint for
+every mapped output, reports state changes and Plejd connection reachability,
+and supports Wi-Fi commissioning through the nRF7002. Outputs with Plejd's
+`DIM` trait expose Matter Level Control; other outputs remain On/Off-only.
 Matter commissioning and live state reporting have been verified on hardware
 with `chip-tool` and Apple Home. Apple Home discovered 34 bridged accessories,
-and a physical Plejd switch update was reflected in the app. Thermostats, write
-support, and mapping button sources to configured actions remain future work.
+and a physical Plejd switch update was reflected in the app. Matter control is
+implemented; On/Off works in both directions, and brightness control is
+hardware-verified in Apple Home. Apple Home's `MoveToLevelWithOnOff` command was
+previously rejected as an unknown Level Control cluster. The disabled bridge
+placeholder now uses the dimmable-light ZAP type so the generated command
+dispatcher includes Level Control.
 Unrelated BLE advertisers are ignored.
 
 ## Firmware modules
@@ -39,11 +44,19 @@ Unrelated BLE advertisers are ignored.
 `discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
 `auth.c` handles the challenge-response handshake, while `plejd.c` contains
 Plejd UUIDs and LastData cryptography. `device_map.c` exposes the generated
-device and room mapping. `monitor.c` handles polling, subscriptions, and state
-events; `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
-`main.c` initializes the crypto module and starts the Matter event loop. The
-build generates the crypto key and device map as separate files from local
-configuration.
+device and room mapping. `monitor.c` handles polling, subscriptions, state
+events, and queued encrypted control writes; `plejd_matter.cpp` initializes
+Matter and adds dynamic bridged endpoints. `main.c` initializes the crypto
+module and starts the Matter event loop. The build generates the crypto key and
+device map as separate files from local configuration.
+
+## Backlog
+
+- Add tunable-white color-temperature reporting and control for supported lights.
+- Identify Plejd thermostat devices and add Matter state reporting and control.
+- Identify Plejd scenes and add Matter scene discovery and control.
+- Add unit tests for firmware behavior; configuration and Matter model
+  generation tests are available.
 
 ## Home Assistant diagnostics
 
@@ -82,11 +95,21 @@ nrfutil install toolchain-manager
 nrfutil toolchain-manager install --ncs-version v3.4.2
 python3 -m pip install --target build/zephyr-python-packages \
   -r modules/lib/matter/scripts/setup/requirements.nrfconnect.txt \
-  modules/lib/matter/scripts/py_matter_idl
+  modules/lib/matter/scripts/py_matter_idl wget
 PYTHONPATH="$PWD/build/zephyr-python-packages" \
+  python3 modules/lib/matter/scripts/setup/nrfconnect/get_zap.py \
+  --location build/tools
+PYTHONPATH="$PWD/build/zephyr-python-packages" \
+ZAP_INSTALL_PATH="$PWD/build/tools/zap-linux-x64" \
 nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
-  west build -b nrf54lm20dk/nrf54lm20a/cpuapp --shield nrf7002eb2 . -- \
-  -DPython3_EXECUTABLE=/usr/bin/python3 -DPYTHON_EXECUTABLE=/usr/bin/python3
+  west build -b nrf54lm20dk/nrf54lm20a/cpuapp --shield nrf7002eb2 .
+```
+
+Run the focused configuration and Matter model-generation tests with:
+
+```sh
+python3 scripts/test_generate_plejd_config.py
+python3 scripts/test_generate_plejd_zap.py
 ```
 
 ## Testing with chip-tool
@@ -137,9 +160,10 @@ chip-tool onoff read on-off 1234 ENDPOINT_ID
 In the current build, bridged light endpoints start at ID `3`; the successful
 test `chip-tool onoff read on-off 1234 3` returned `OnOff: TRUE`. Endpoint IDs
 can change if the mapped devices or endpoint configuration changes, so use the
-parts list rather than assuming an ID. These are read commands. The bridged
-lights are read-only; do not use `chip-tool onoff on` or `chip-tool onoff off`
-to control Plejd outputs.
+parts list rather than assuming an ID. On/Off commands control the real Plejd
+output. Brightness control is available only on outputs whose diagnostics
+include Plejd's `DIM` trait; test commands with care because they change the
+physical lights.
 
 ### Apple Home multi-admin test
 
@@ -155,7 +179,8 @@ Scan it in Apple Home while the window is open. The development firmware may be
 marked **Uncertified** because it uses Nordic development Matter credentials;
 for a trusted test DK, choose **Add Anyway**. Apple Home discovered 34
 accessories in the verified test, and changing a physical Plejd switch updated
-the corresponding state in Apple Home. Matter write control is not implemented.
+the corresponding state in Apple Home. On/Off works in both directions, and
+brightness control has been hardware-verified.
 
 ## References
 

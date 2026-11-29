@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <zephyr/bluetooth/conn.h>
@@ -11,6 +12,8 @@ extern "C" {
 #endif
 
 int plejd_monitor_init(void);
+int plejd_monitor_write_output(uint8_t address, bool on, bool set_level,
+			       uint8_t level);
 void plejd_monitor_connected(struct bt_conn *conn,
 			     const struct plejd_gatt_handles *handles);
 void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason);

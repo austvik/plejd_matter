@@ -62,14 +62,24 @@ def device_map(data):
         if not device_id:
             continue
 
+        traits = device.get("traits", 0)
+        if isinstance(traits, str):
+            try:
+                traits = int(traits, 0)
+            except ValueError as error:
+                raise ValueError(f"Invalid Plejd device traits for {device_id}") from error
+        if not isinstance(traits, int):
+            raise ValueError(f"Invalid Plejd device traits for {device_id}")
+
         name = device.get("title") or "Unnamed Plejd device"
         room = rooms.get(device.get("roomId"), "Unassigned")
+        dimmable = bool(traits & 0x02)
         for address in output_addresses(data, device_id):
-            mapped.setdefault(address, (name, room))
+            mapped.setdefault(address, (name, room, dimmable))
 
     return sorted(
-        (address, name, room)
-        for address, (name, room) in mapped.items()
+        (address, name, room, dimmable)
+        for address, (name, room, dimmable) in mapped.items()
     )
 
 
@@ -112,9 +122,10 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         f"#define PLEJD_DEVICE_MAP_COUNT {len(mappings)}",
         "static const struct plejd_device_map_entry plejd_device_map[] = {",
     ]
-    for address, name, room in mappings:
+    for address, name, room, dimmable in mappings:
         map_lines.append(
-            f"\t{{ {address}, {c_string(name)}, {c_string(room)} }},"
+            f"\t{{ {address}, {c_string(name)}, {c_string(room)}, "
+            f"{1 if dimmable else 0} }},"
         )
     map_lines.extend(["};", ""])
 

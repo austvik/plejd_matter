@@ -11,21 +11,55 @@ include(${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/config/nrfconnect/app/enable-gnu-st
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/source_common.cmake)
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/data_model.cmake)
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/zap_helpers.cmake)
-ncs_get_zap_parent_dir(ZAP_PARENT_DIR)
 
 set(PLEJD_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(PLEJD_ZAP_FILE "${PLEJD_GENERATED_DIR}/bridge.zap")
 set(PLEJD_CONFIG_HEADER "${PLEJD_GENERATED_DIR}/plejd_config.h")
 set(PLEJD_CONFIG_SOURCE "${PLEJD_GENERATED_DIR}/plejd_config.c")
 set(PLEJD_DEVICE_MAP_HEADER "${PLEJD_GENERATED_DIR}/device_map_data.h")
+set(PLEJD_ZAPGEN_DIR
+	"${CMAKE_BINARY_DIR}/gen/matter-data-model-zapgen/zapgen/app-templates")
 set(PLEJD_ENV_FILE "${CMAKE_CURRENT_SOURCE_DIR}/.env.local")
 set(PLEJD_DIAGNOSTICS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/config_entry-plejd.json")
+set(PLEJD_BRIDGE_ZAP_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/default_zap/bridge.zap")
+set(PLEJD_BRIDGE_MATTER_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/default_zap/bridge.matter")
+set(PLEJD_DIMMABLE_LIGHT_ZAP_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/light_bulb/src/default_zap/light_bulb.zap")
+set(PLEJD_DIMMABLE_LIGHT_MATTER_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/light_bulb/src/default_zap/light_bulb.matter")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PLEJD_ENV_FILE}"
 	"${PLEJD_DIAGNOSTICS_FILE}"
-	"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_plejd_config.py")
+	"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_plejd_config.py"
+	"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_plejd_zap.py"
+	"${PLEJD_BRIDGE_ZAP_FILE}"
+	"${PLEJD_BRIDGE_MATTER_FILE}"
+	"${PLEJD_DIMMABLE_LIGHT_ZAP_FILE}"
+	"${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}")
 
 file(MAKE_DIRECTORY "${PLEJD_GENERATED_DIR}")
+execute_process(
+	COMMAND "${Python3_EXECUTABLE}"
+		"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_plejd_zap.py"
+		--bridge-zap "${PLEJD_BRIDGE_ZAP_FILE}"
+		--dimmable-light-zap "${PLEJD_DIMMABLE_LIGHT_ZAP_FILE}"
+		--output "${PLEJD_ZAP_FILE}"
+		--bridge-matter "${PLEJD_BRIDGE_MATTER_FILE}"
+		--dimmable-light-matter "${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}"
+		--output-matter "${PLEJD_GENERATED_DIR}/bridge.matter"
+	RESULT_VARIABLE PLEJD_ZAP_RESULT
+	ERROR_VARIABLE PLEJD_ZAP_ERROR
+)
+if(NOT PLEJD_ZAP_RESULT EQUAL 0)
+	message(FATAL_ERROR
+		"Could not generate the Plejd Matter ZAP configuration: ${PLEJD_ZAP_ERROR}")
+endif()
+set(CONFIG_NCS_SAMPLE_MATTER_ZAP_FILE_PATH "${PLEJD_ZAP_FILE}")
+ncs_get_zap_parent_dir(ZAP_PARENT_DIR)
+
 execute_process(
 	COMMAND "${Python3_EXECUTABLE}"
 		"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_plejd_config.py"
@@ -46,6 +80,7 @@ target_include_directories(app PRIVATE
 	"${PLEJD_GENERATED_DIR}"
 	src
 	"${ZAP_PARENT_DIR}"
+	"${PLEJD_ZAPGEN_DIR}"
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core"
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/util"
 )
@@ -67,4 +102,6 @@ target_sources(app PRIVATE
 
 set(ENV{PYTHONPATH}
 	"${CMAKE_CURRENT_SOURCE_DIR}/scripts/matter_codegen:$ENV{PYTHONPATH}")
-ncs_configure_data_model()
+chip_configure_data_model(matter-data-model
+	ZAP_FILE "${PLEJD_ZAP_FILE}"
+	ZCL_PATH "${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/src/app/zap-templates/zcl/zcl.json")

@@ -1,5 +1,6 @@
 #include "matter_bridge.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 
@@ -37,16 +38,66 @@ DECLARE_DYNAMIC_ATTRIBUTE(OnOff::Attributes::OnOff::Id, BOOLEAN, 1, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE(OnOff::Attributes::FeatureMap::Id, BITMAP32, 4, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
 
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(levelControlAttrs)
+DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::CurrentLevel::Id, INT8U, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::RemainingTime::Id, INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::MinLevel::Id, INT8U, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::MaxLevel::Id, INT8U, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::Options::Id, BITMAP8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::OnOffTransitionTime::Id, INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::OnLevel::Id, INT8U, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::OnTransitionTime::Id, INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::OffTransitionTime::Id, INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::DefaultMoveRate::Id, INT8U, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(LevelControl::Attributes::FeatureMap::Id, BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
+
+constexpr chip::CommandId onOffIncomingCommands[] = {
+	OnOff::Commands::Off::Id,
+	OnOff::Commands::On::Id,
+	OnOff::Commands::Toggle::Id,
+	OnOff::Commands::OffWithEffect::Id,
+	OnOff::Commands::OnWithRecallGlobalScene::Id,
+	OnOff::Commands::OnWithTimedOff::Id,
+	chip::kInvalidCommandId,
+};
+
+constexpr chip::CommandId levelControlIncomingCommands[] = {
+	LevelControl::Commands::MoveToLevel::Id,
+	LevelControl::Commands::Move::Id,
+	LevelControl::Commands::Step::Id,
+	LevelControl::Commands::Stop::Id,
+	LevelControl::Commands::MoveToLevelWithOnOff::Id,
+	LevelControl::Commands::MoveWithOnOff::Id,
+	LevelControl::Commands::StepWithOnOff::Id,
+	LevelControl::Commands::StopWithOnOff::Id,
+	chip::kInvalidCommandId,
+};
+
 DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedLightClusters)
-DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
+			onOffIncomingCommands, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id, bridgedDeviceBasicAttrs,
+				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER_LIST_END;
+
+DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedDimmableLightClusters)
+DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
+			onOffIncomingCommands, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(LevelControl::Id, levelControlAttrs,
+				ZAP_CLUSTER_MASK(SERVER), levelControlIncomingCommands,
+				nullptr),
 	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id, bridgedDeviceBasicAttrs,
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
 
 DECLARE_DYNAMIC_ENDPOINT(bridgedLightEndpoint, bridgedLightClusters);
+DECLARE_DYNAMIC_ENDPOINT(bridgedDimmableLightEndpoint, bridgedDimmableLightClusters);
 
 constexpr uint8_t kBridgedOnOffEndpointVersion = 3;
+constexpr chip::DeviceTypeId kDimmableLightDeviceType = 0x0101;
 constexpr chip::EndpointId kAggregatorEndpointId = 1;
 constexpr size_t kAddressCount = 256;
 
@@ -57,17 +108,30 @@ constexpr EmberAfDeviceType kBridgedOnOffDeviceTypes[] = {
 	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
 };
 
+constexpr EmberAfDeviceType kBridgedDimmableLightDeviceTypes[] = {
+	{ kDimmableLightDeviceType, kBridgedOnOffEndpointVersion },
+	{ static_cast<chip::DeviceTypeId>(Nrf::MatterBridgedDevice::DeviceType::BridgedNode),
+	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
+};
+
 constexpr size_t kLightDataVersionSize = MATTER_ARRAY_SIZE(bridgedLightClusters);
+constexpr size_t kDimmableLightDataVersionSize =
+	MATTER_ARRAY_SIZE(bridgedDimmableLightClusters);
 
 class PlejdOnOffLight final : public Nrf::MatterBridgedDevice {
 public:
-	PlejdOnOffLight(const char *uniqueId, const char *nodeLabel)
-		: MatterBridgedDevice(uniqueId, nodeLabel)
+	PlejdOnOffLight(const char *uniqueId, const char *nodeLabel, bool dimmable)
+		: MatterBridgedDevice(uniqueId, nodeLabel), mDimmable(dimmable)
 	{
-		mDataVersionSize = kLightDataVersionSize;
-		mEp = &bridgedLightEndpoint;
-		mDeviceTypeList = kBridgedOnOffDeviceTypes;
-		mDeviceTypeListSize = MATTER_ARRAY_SIZE(kBridgedOnOffDeviceTypes);
+		mDataVersionSize = mDimmable ? kDimmableLightDataVersionSize :
+						     kLightDataVersionSize;
+		mEp = mDimmable ? &bridgedDimmableLightEndpoint :
+				   &bridgedLightEndpoint;
+		mDeviceTypeList = mDimmable ? kBridgedDimmableLightDeviceTypes :
+					      kBridgedOnOffDeviceTypes;
+		mDeviceTypeListSize = mDimmable ?
+					      MATTER_ARRAY_SIZE(kBridgedDimmableLightDeviceTypes) :
+					      MATTER_ARRAY_SIZE(kBridgedOnOffDeviceTypes);
 		mDataVersion = static_cast<chip::DataVersion *>(
 			chip::Platform::MemoryAlloc(sizeof(chip::DataVersion) * mDataVersionSize));
 		if (mDataVersion != nullptr) {
@@ -79,35 +143,42 @@ public:
 
 	uint16_t GetDeviceType() const override
 	{
-		return Nrf::MatterBridgedDevice::DeviceType::OnOffLight;
+		return mDimmable ? kDimmableLightDeviceType :
+				   Nrf::MatterBridgedDevice::DeviceType::OnOffLight;
 	}
 
 	CHIP_ERROR HandleRead(ClusterId clusterId, AttributeId attributeId, uint8_t *buffer,
 			      uint16_t maxReadLength) override
 	{
-		if (clusterId != OnOff::Id) {
-			return CHIP_ERROR_INVALID_ARGUMENT;
+		if (clusterId == LevelControl::Id && mDimmable) {
+			return HandleReadLevelControl(attributeId, buffer, maxReadLength);
 		}
-
-		switch (attributeId) {
-		case OnOff::Attributes::OnOff::Id:
-			return CopyAttribute(&mOnOff, sizeof(mOnOff), buffer, maxReadLength);
-		case OnOff::Attributes::GlobalSceneControl::Id: {
-			const bool globalSceneControl = false;
-			return CopyAttribute(&globalSceneControl, sizeof(globalSceneControl), buffer,
-					     maxReadLength);
+		if (clusterId == OnOff::Id) {
+			switch (attributeId) {
+			case OnOff::Attributes::OnOff::Id:
+				return CopyAttribute(&mOnOff, sizeof(mOnOff), buffer,
+						     maxReadLength);
+			case OnOff::Attributes::GlobalSceneControl::Id: {
+				const bool globalSceneControl = false;
+				return CopyAttribute(&globalSceneControl,
+						     sizeof(globalSceneControl), buffer,
+						     maxReadLength);
+			}
+			case OnOff::Attributes::FeatureMap::Id: {
+				const uint32_t featureMap = 0;
+				return CopyAttribute(&featureMap, sizeof(featureMap), buffer,
+						     maxReadLength);
+			}
+			case OnOff::Attributes::ClusterRevision::Id: {
+				const uint16_t revision = 6;
+				return CopyAttribute(&revision, sizeof(revision), buffer,
+						     maxReadLength);
+			}
+			default:
+				return CHIP_ERROR_INVALID_ARGUMENT;
+			}
 		}
-		case OnOff::Attributes::FeatureMap::Id: {
-			const uint32_t featureMap = 0;
-			return CopyAttribute(&featureMap, sizeof(featureMap), buffer, maxReadLength);
-		}
-		case OnOff::Attributes::ClusterRevision::Id: {
-			const uint16_t revision = 6;
-			return CopyAttribute(&revision, sizeof(revision), buffer, maxReadLength);
-		}
-		default:
-			return CHIP_ERROR_INVALID_ARGUMENT;
-		}
+		return CHIP_ERROR_INVALID_ARGUMENT;
 	}
 
 	CHIP_ERROR HandleWrite(ClusterId clusterId, AttributeId attributeId, uint8_t *buffer,
@@ -116,6 +187,21 @@ public:
 		if (clusterId == BridgedDeviceBasicInformation::Id &&
 		    attributeId == BridgedDeviceBasicInformation::Attributes::NodeLabel::Id) {
 			return HandleWriteDeviceBasicInformation(clusterId, attributeId, buffer, size);
+		}
+		if (buffer == nullptr) {
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+		if (clusterId == OnOff::Id &&
+		    attributeId == OnOff::Attributes::OnOff::Id &&
+		    size == sizeof(bool)) {
+			mOnOff = *buffer != 0U;
+			return CHIP_NO_ERROR;
+		}
+		if (mDimmable && clusterId == LevelControl::Id &&
+		    attributeId == LevelControl::Attributes::CurrentLevel::Id &&
+		    size == sizeof(uint8_t)) {
+			mCurrentLevel = *buffer;
+			return CHIP_NO_ERROR;
 		}
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 	}
@@ -134,17 +220,89 @@ public:
 			mOnOff = *static_cast<bool *>(data);
 			return CHIP_NO_ERROR;
 		}
+		if (mDimmable && clusterId == LevelControl::Id &&
+		    attributeId == LevelControl::Attributes::CurrentLevel::Id &&
+		    data != nullptr && dataSize == sizeof(mCurrentLevel)) {
+			mCurrentLevel = *static_cast<uint8_t *>(data);
+			return CHIP_NO_ERROR;
+		}
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	}
 
 private:
+	CHIP_ERROR HandleReadLevelControl(AttributeId attributeId, uint8_t *buffer,
+					  uint16_t maxReadLength)
+	{
+		switch (attributeId) {
+		case LevelControl::Attributes::CurrentLevel::Id:
+			return CopyAttribute(&mCurrentLevel, sizeof(mCurrentLevel), buffer,
+					     maxReadLength);
+		case LevelControl::Attributes::RemainingTime::Id: {
+			const uint16_t remainingTime = 0;
+			return CopyAttribute(&remainingTime, sizeof(remainingTime), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::MinLevel::Id: {
+			const uint8_t minLevel = 1;
+			return CopyAttribute(&minLevel, sizeof(minLevel), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::MaxLevel::Id: {
+			const uint8_t maxLevel = 254;
+			return CopyAttribute(&maxLevel, sizeof(maxLevel), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::Options::Id: {
+			const uint8_t options = 0;
+			return CopyAttribute(&options, sizeof(options), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::OnOffTransitionTime::Id: {
+			const uint16_t transitionTime = 0;
+			return CopyAttribute(&transitionTime, sizeof(transitionTime), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::OnLevel::Id: {
+			const uint8_t onLevel = 254;
+			return CopyAttribute(&onLevel, sizeof(onLevel), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::OnTransitionTime::Id:
+		case LevelControl::Attributes::OffTransitionTime::Id: {
+			const uint16_t transitionTime = 0;
+			return CopyAttribute(&transitionTime, sizeof(transitionTime), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::DefaultMoveRate::Id: {
+			const uint8_t defaultMoveRate = 50;
+			return CopyAttribute(&defaultMoveRate, sizeof(defaultMoveRate), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::FeatureMap::Id: {
+			const uint32_t featureMap = 3;
+			return CopyAttribute(&featureMap, sizeof(featureMap), buffer,
+					     maxReadLength);
+		}
+		case LevelControl::Attributes::ClusterRevision::Id: {
+			const uint16_t revision = 6;
+			return CopyAttribute(&revision, sizeof(revision), buffer,
+					     maxReadLength);
+		}
+		default:
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+	}
+
+	bool mDimmable;
 	bool mOnOff{ false };
+	uint8_t mCurrentLevel{ 254 };
 };
 
 class PlejdOnOffProvider final : public Nrf::BridgedDeviceDataProvider {
 public:
-	PlejdOnOffProvider()
-		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate)
+	PlejdOnOffProvider(uint8_t address, bool dimmable)
+		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
+		  mAddress(address), mDimmable(dimmable)
 	{
 	}
 
@@ -158,20 +316,41 @@ public:
 
 	CHIP_ERROR UpdateState(ClusterId clusterId, AttributeId attributeId, uint8_t *buffer) override
 	{
-		ARG_UNUSED(clusterId);
-		ARG_UNUSED(attributeId);
-		ARG_UNUSED(buffer);
+		if (buffer == nullptr) {
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+		if (clusterId == OnOff::Id &&
+		    attributeId == OnOff::Attributes::OnOff::Id) {
+			return MapMonitorError(plejd_monitor_write_output(
+				mAddress, *buffer != 0U, false, 0));
+		}
+		if (clusterId == LevelControl::Id &&
+		    attributeId == LevelControl::Attributes::CurrentLevel::Id) {
+			if (!mDimmable) {
+				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+			}
+			const uint8_t matterLevel = *buffer;
+			const uint8_t plejdLevel = static_cast<uint8_t>(
+				(static_cast<uint16_t>(matterLevel) * 255U) / 254U);
+			return MapMonitorError(plejd_monitor_write_output(
+				mAddress, matterLevel != 0U, true, plejdLevel));
+		}
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 	}
 
-	void SetOnOff(bool on)
+	void SetState(bool on, bool updateLevel, uint8_t level)
 	{
-		if (mOnOff == on) {
-			return;
+		if (mOnOff != on) {
+			mOnOff = on;
+			NotifyUpdateState(OnOff::Id, OnOff::Attributes::OnOff::Id,
+					  &mOnOff, sizeof(mOnOff));
 		}
-		mOnOff = on;
-		NotifyUpdateState(OnOff::Id, OnOff::Attributes::OnOff::Id, &mOnOff,
-				  sizeof(mOnOff));
+		if (mDimmable && updateLevel && mLevel != level) {
+			mLevel = level;
+			NotifyUpdateState(LevelControl::Id,
+					  LevelControl::Attributes::CurrentLevel::Id,
+					  &mLevel, sizeof(mLevel));
+		}
 	}
 
 	void SetReachable(bool reachable)
@@ -186,7 +365,28 @@ public:
 	}
 
 private:
+	static CHIP_ERROR MapMonitorError(int error)
+	{
+		switch (error) {
+		case 0:
+			return CHIP_NO_ERROR;
+		case -ENOTCONN:
+			return CHIP_ERROR_INCORRECT_STATE;
+		case -ENOTSUP:
+			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+		case -ENOENT:
+			return CHIP_ERROR_NOT_FOUND;
+		case -ENOBUFS:
+			return CHIP_ERROR_NO_MEMORY;
+		default:
+			return CHIP_ERROR_INTERNAL;
+		}
+	}
+
+	uint8_t mAddress;
+	bool mDimmable;
 	bool mOnOff{ false };
+	uint8_t mLevel{ 254 };
 	bool mReachable{ true };
 };
 
@@ -199,6 +399,8 @@ bool sPlejdDiscoveryStarted = false;
 struct OutputUpdate {
 	uint8_t address;
 	bool on;
+	uint8_t level;
+	bool updateLevel;
 	bool updateReachability;
 	bool reachable;
 };
@@ -213,7 +415,9 @@ void ApplyUpdate(intptr_t context)
 			}
 		}
 	} else if (sProviders[update->address] != nullptr) {
-		sProviders[update->address]->SetOnOff(update->on);
+		sProviders[update->address]->SetState(update->on,
+						      update->updateLevel,
+						      update->level);
 	}
 
 	chip::Platform::Delete(update);
@@ -260,8 +464,11 @@ CHIP_ERROR AddMappedLights()
 		std::snprintf(uniqueId, sizeof(uniqueId), "plejd-%02X", entry->address);
 		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", entry->name);
 
-		auto *device = chip::Platform::New<PlejdOnOffLight>(uniqueId, nodeLabel);
-		auto *provider = chip::Platform::New<PlejdOnOffProvider>();
+		const bool dimmable = entry->dimmable != 0U;
+		auto *device = chip::Platform::New<PlejdOnOffLight>(
+			uniqueId, nodeLabel, dimmable);
+		auto *provider = chip::Platform::New<PlejdOnOffProvider>(
+			entry->address, dimmable);
 		if (device == nullptr || provider == nullptr || !device->IsReady()) {
 			chip::Platform::Delete(device);
 			chip::Platform::Delete(provider);
@@ -280,8 +487,9 @@ CHIP_ERROR AddMappedLights()
 
 		sProviders[entry->address] = provider;
 		provider->SetReachable(false);
-		LOG_INF("Added read-only Matter light endpoint for %s (Plejd address %u)",
-			nodeLabel, entry->address);
+		LOG_INF("Added %s Matter light endpoint for %s (Plejd address %u)",
+			dimmable ? "dimmable" : "on/off", nodeLabel,
+			entry->address);
 	}
 
 	return CHIP_NO_ERROR;
@@ -383,12 +591,15 @@ extern "C" int plejd_matter_start(void)
 	}
 }
 
-extern "C" void plejd_matter_update_output(uint8_t address, bool on)
+extern "C" void plejd_matter_update_output(uint8_t address, bool on,
+					   uint8_t level, bool update_level)
 {
-	(void)ScheduleUpdate(OutputUpdate{ address, on, false, false });
+	(void)ScheduleUpdate(OutputUpdate{ address, on, level, update_level,
+					   false, false });
 }
 
 extern "C" void plejd_matter_set_reachable(bool reachable)
 {
-	(void)ScheduleUpdate(OutputUpdate{ 0, false, true, reachable });
+	(void)ScheduleUpdate(OutputUpdate{ 0, false, 0, false, true,
+					   reachable });
 }
