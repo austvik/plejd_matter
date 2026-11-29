@@ -218,7 +218,7 @@ static uint8_t lastdata_notified(struct bt_conn *conn,
 	}
 
 	uint16_t command = ((uint16_t)decoded[3] << 8) | decoded[4];
-	LOG_INF("Plejd LastData address=%u command=0x%04x",
+	LOG_DBG("Plejd LastData address=%u command=0x%04x",
 		decoded[0], command);
 	if (command == PLEJD_CMD_EVENT_FIRED) {
 		if (length < 7U) {
@@ -281,7 +281,7 @@ static void write_complete(struct bt_conn *conn, uint8_t err,
 		return;
 	}
 
-	LOG_INF("Plejd light-level poll requested");
+	LOG_DBG("Plejd light-level poll requested");
 	if (!lastdata_subscription_started) {
 		lastdata_subscription_started = true;
 		start_lastdata_subscription();
@@ -330,7 +330,7 @@ static void button_poll_complete(struct bt_conn *conn, uint8_t err,
 	if (err) {
 		LOG_ERR("Plejd button event poll failed: %u", err);
 	} else {
-		LOG_INF("Plejd button event poll requested");
+		LOG_DBG("Plejd button event poll requested");
 	}
 
 	if (button_poll_again) {

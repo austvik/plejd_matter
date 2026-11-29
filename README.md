@@ -84,6 +84,45 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
   -DPython3_EXECUTABLE=/usr/bin/python3 -DPYTHON_EXECUTABLE=/usr/bin/python3
 ```
 
+## Testing with chip-tool
+
+`chip-tool` is a Matter controller command-line utility. Run it on a Linux host
+with a Bluetooth adapter; the host and gateway must be able to join the same
+Wi-Fi network. Install or build `chip-tool` separately and check the syntax for
+your version with `chip-tool pairing ble-wifi --help`.
+
+At startup, check the UART log for `SetupQRCode` or `Manual pairing code`. If
+the log provides a QR payload, decode it with
+`chip-tool payload parse-setup-payload '<payload>'` to find the setup PIN and
+long discriminator. These values belong to that device's current firmware
+onboarding data; do not assume they are the same across devices or builds.
+
+**Safety note:** this firmware has been observed to coincide with Plejd lights
+toggling during Home Assistant commissioning. Keep the gateway disconnected and
+do not try commissioning with `chip-tool` until this behavior has been
+investigated.
+
+When it is safe to commission, use the gateway's current Matter setup PIN and
+discriminator from its onboarding payload. Replace the example values below
+with the gateway's actual values and your Wi-Fi credentials:
+
+```sh
+chip-tool pairing ble-wifi 1234 "YOUR_WIFI_SSID" "YOUR_WIFI_PASSWORD" \
+  YOUR_SETUP_PIN YOUR_DISCRIMINATOR
+```
+
+`1234` is the controller's node ID for this device; choose a different unused
+node ID if needed. After commissioning, read the aggregator's parts list to
+find the bridged light endpoint IDs, then read an endpoint's On/Off state:
+
+```sh
+chip-tool descriptor read parts-list 1234 1
+chip-tool onoff read on-off 1234 ENDPOINT_ID
+```
+
+These are read commands. The bridged lights are read-only; do not use
+`chip-tool onoff on` or `chip-tool onoff off` to control Plejd outputs.
+
 ## References
 
 - [NCS Bluetooth Mesh light-dimmer sample](https://github.com/nrfconnect/sdk-nrf/tree/main/samples/bluetooth/mesh/light_dimmer)

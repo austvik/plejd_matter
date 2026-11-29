@@ -192,6 +192,9 @@ private:
 
 PlejdOnOffProvider *sProviders[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
+bool sPlejdDiscoveryInitialized = false;
+bool sMatterBleAdvertisingStarted = false;
+bool sPlejdDiscoveryStarted = false;
 
 struct OutputUpdate {
 	uint8_t address;
@@ -284,6 +287,44 @@ CHIP_ERROR AddMappedLights()
 	return CHIP_NO_ERROR;
 }
 
+int StartPlejdDiscoveryWhenReady()
+{
+	if (!sPlejdDiscoveryInitialized || sPlejdDiscoveryStarted) {
+		return 0;
+	}
+
+	const bool commissioned =
+		chip::Server::GetInstance().GetFabricTable().FabricCount() != 0;
+	if (!commissioned && !sMatterBleAdvertisingStarted) {
+		return 0;
+	}
+
+	const int err = plejd_discovery_start();
+	if (err != 0) {
+		LOG_ERR("Plejd discovery could not start after Matter BLE advertising: %d", err);
+		return err;
+	}
+
+	sPlejdDiscoveryStarted = true;
+	LOG_INF("Plejd discovery started after Matter BLE advertising");
+	return 0;
+}
+
+void HandleMatterEvent(const chip::DeviceLayer::ChipDeviceEvent *event)
+{
+	if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
+	    event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started) {
+		sMatterBleAdvertisingStarted = true;
+		(void)StartPlejdDiscoveryWhenReady();
+	}
+}
+
+void MatterEventHandler(const chip::DeviceLayer::ChipDeviceEvent *event, intptr_t arg)
+{
+	Nrf::Matter::DefaultEventHandler(event, arg);
+	HandleMatterEvent(event);
+}
+
 CHIP_ERROR PostServerInit()
 {
 	CHIP_ERROR err = Nrf::BridgeManager::Instance().Init(AddMappedLights);
@@ -304,9 +345,8 @@ CHIP_ERROR PostServerInit()
 		return CHIP_ERROR_INTERNAL;
 	}
 
-	plejdErr = plejd_discovery_start();
-	if (plejdErr != 0) {
-		LOG_ERR("Plejd discovery could not start: %d", plejdErr);
+	sPlejdDiscoveryInitialized = true;
+	if (StartPlejdDiscoveryWhenReady() != 0) {
 		return CHIP_ERROR_INTERNAL;
 	}
 
@@ -318,7 +358,8 @@ CHIP_ERROR PostServerInit()
 extern "C" int plejd_matter_start(void)
 {
 	CHIP_ERROR err = Nrf::Matter::PrepareServer(
-		Nrf::Matter::InitData{ .mPostServerInitClbk = PostServerInit });
+		Nrf::Matter::InitData{ .mEventHandler = MatterEventHandler,
+				       .mPostServerInitClbk = PostServerInit });
 	if (err != CHIP_NO_ERROR) {
 		LOG_ERR("Matter server preparation failed: %" CHIP_ERROR_FORMAT, err.Format());
 		return -EIO;
