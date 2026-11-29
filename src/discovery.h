@@ -18,7 +18,15 @@ typedef void (*plejd_discovery_ready_cb)(
 typedef void (*plejd_discovery_disconnected_cb)(struct bt_conn *conn,
 						 uint8_t reason);
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 int plejd_discovery_init(plejd_discovery_ready_cb ready,
 			 plejd_discovery_disconnected_cb disconnected);
 int plejd_discovery_start(void);
 void plejd_discovery_disconnect(struct bt_conn *conn);
+
+#ifdef __cplusplus
+}
+#endif

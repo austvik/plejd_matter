@@ -1,20 +1,16 @@
 #include <errno.h>
 
 #include <psa/crypto.h>
-#include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/logging/log.h>
 
-#include "discovery.h"
-#include "monitor.h"
+#include "matter_bridge.h"
 #include "plejd.h"
 
 LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
 
 int main(void)
 {
-	int err;
-
-	LOG_INF("Plejd Matter gateway BLE state monitor starting");
+	LOG_INF("Plejd Matter gateway starting");
 
 	psa_status_t psa_err = psa_crypto_init();
 	if (psa_err != PSA_SUCCESS) {
@@ -25,28 +21,9 @@ int main(void)
 		return -EIO;
 	}
 
-	err = bt_enable(NULL);
+	int err = plejd_matter_start();
 	if (err) {
-		LOG_ERR("Bluetooth initialization failed: %d", err);
-		return err;
-	}
-
-	err = plejd_monitor_init();
-	if (err) {
-		LOG_ERR("Plejd monitor initialization failed: %d", err);
-		return err;
-	}
-
-	err = plejd_discovery_init(plejd_monitor_connected,
-				  plejd_monitor_disconnected);
-	if (err) {
-		LOG_ERR("Plejd discovery initialization failed: %d", err);
-		return err;
-	}
-
-	err = plejd_discovery_start();
-	if (err) {
-		LOG_ERR("Plejd discovery could not start: %d", err);
+		LOG_ERR("Matter gateway stopped: %d", err);
 		return err;
 	}
 

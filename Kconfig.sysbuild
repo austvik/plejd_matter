@@ -1,0 +1,1 @@
+source "$(ZEPHYR_NRF_MODULE_DIR)/applications/matter_bridge/Kconfig.sysbuild"

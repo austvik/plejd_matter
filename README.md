@@ -15,7 +15,7 @@ write support are planned for later phases.
 1. Set up and verify the NCS development project for the target hardware.
 2. Discover Plejd devices over BLE and read light state using pyplejd's
    BLE-protocol reference (without its cloud code).
-3. Expose discovered lights and their state through a Matter bridge.
+3. Expose mapped lights and their on/off state through a read-only Matter bridge.
 4. Add thermostat support and Matter-to-Plejd write control.
 
 The firmware scans for BLE advertisers named `P mesh`, trying another device
@@ -24,10 +24,13 @@ subscribes to light-level and LastData notifications, and requests light states
 every five seconds. It decrypts LastData state and button events, maps output
 addresses to device and room names from Home Assistant diagnostics, and logs
 state changes plus button press/release events. Two presses within 500 ms are
-marked as a double-click heuristic. On-device tests have verified live on/off
-updates and button events; mapping button sources to configured actions remains
-future work. Matter exposure is not implemented yet. It does not send light
-control commands; unrelated advertisers are ignored.
+marked as a double-click heuristic. Matter now creates a bridged On/Off light
+endpoint for every mapped output, reports state changes and Plejd connection
+reachability, and supports Wi-Fi commissioning through the nRF7002. The Matter
+endpoints are read-only: the firmware does not send light control commands.
+Matter commissioning and live reporting still need hardware verification;
+thermostats, write support, and mapping button sources to configured actions
+remain future work. Unrelated BLE advertisers are ignored.
 
 ## Firmware modules
 
@@ -35,8 +38,10 @@ control commands; unrelated advertisers are ignored.
 `auth.c` handles the challenge-response handshake, while `plejd.c` contains
 Plejd UUIDs and LastData cryptography. `device_map.c` exposes the generated
 device and room mapping. `monitor.c` handles polling, subscriptions, and state
-events; `main.c` initializes the modules. The build generates the crypto key
-and device map as separate files from local configuration.
+events; `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
+`main.c` initializes the crypto module and starts the Matter event loop. The
+build generates the crypto key and device map as separate files from local
+configuration.
 
 ## Home Assistant diagnostics
 
@@ -61,7 +66,8 @@ the nRF7002-EB II. The build reads `PLEJD_CRYPTO_KEY` from the ignored
 `config_entry-plejd.json`. The key is embedded in the firmware image; do not
 share build artifacts containing it. `PLEJD_CRYPTO_KEY` must be 16
 hyphen-separated hex bytes. The mesh key and mesh ID are not currently used by
-the BLE authentication path.
+the BLE authentication path. Matter factory data currently uses the NCS
+development credentials and must be replaced before production deployment.
 
 ```sh
 git submodule update --init nrf
@@ -69,8 +75,13 @@ west init -l nrf  # once per checkout
 west update
 nrfutil install toolchain-manager
 nrfutil toolchain-manager install --ncs-version v3.4.2
+python3 -m pip install --target build/zephyr-python-packages \
+  -r modules/lib/matter/scripts/setup/requirements.nrfconnect.txt \
+  modules/lib/matter/scripts/py_matter_idl
+PYTHONPATH="$PWD/build/zephyr-python-packages" \
 nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
-  west build -b nrf54lm20dk/nrf54lm20a/cpuapp --shield nrf7002eb2 .
+  west build -b nrf54lm20dk/nrf54lm20a/cpuapp --shield nrf7002eb2 . -- \
+  -DPython3_EXECUTABLE=/usr/bin/python3 -DPYTHON_EXECUTABLE=/usr/bin/python3
 ```
 
 ## References

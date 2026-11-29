@@ -10,6 +10,7 @@
 #include "auth.h"
 #include "device_map.h"
 #include "discovery.h"
+#include "matter_bridge.h"
 #include "monitor.h"
 #include "plejd.h"
 
@@ -101,6 +102,7 @@ static void report_output_state(uint8_t address, bool on)
 
 	lightlevel_state_known[address] = true;
 	lightlevel_state_on[address] = on;
+	plejd_matter_update_output(address, on);
 	log_plejd_state(address, on, lightlevel_dim_known[address],
 			lightlevel_state_dim[address], "lastdata",
 			changed ? "changed" : "initial");
@@ -179,6 +181,7 @@ static uint8_t lightlevel_notified(struct bt_conn *conn,
 		lightlevel_state_on[address] = on;
 		lightlevel_dim_known[address] = true;
 		lightlevel_state_dim[address] = dim;
+		plejd_matter_update_output(address, on);
 		log_plejd_state(address, on, true, dim, "lightlevel",
 				changed ? "changed" : "initial");
 	}
@@ -496,6 +499,7 @@ static void lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
 	}
 
 	monitor_active = true;
+	plejd_matter_set_reachable(true);
 	LOG_INF("Subscribed to Plejd light-level notifications");
 	if (start_lightlevel_poll()) {
 		disconnect_current();
@@ -547,6 +551,7 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 
 	plejd_auth_cancel(conn);
 	monitor_active = false;
+	plejd_matter_set_reachable(false);
 	k_work_cancel_delayable(&lightlevel_poll_work);
 	button_poll_pending = false;
 	button_poll_again = false;
