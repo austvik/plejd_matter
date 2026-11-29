@@ -15,6 +15,9 @@ struct plejd_device_map_entry {
 	uint8_t tunable_white;
 	uint16_t color_temp_min_mireds;
 	uint16_t color_temp_max_mireds;
+	uint8_t thermostat;
+	int16_t min_heat_setpoint_centi;
+	int16_t max_heat_setpoint_centi;
 };
 
 size_t plejd_device_map_count(void);

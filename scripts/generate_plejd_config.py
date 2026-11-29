@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 
@@ -81,6 +82,35 @@ def color_temperature_range(settings):
     return min_mireds, max_mireds
 
 
+def thermostat_temperature_range(settings):
+    climate_settings = settings.get("climateSettings")
+    limits = (
+        climate_settings.get("temperatureLimits")
+        if isinstance(climate_settings, dict)
+        else None
+    )
+    if not isinstance(limits, dict):
+        return 700, 3000
+
+    try:
+        minimum = int(
+            (Decimal(str(limits["minUserInputTemperature"])) * 100).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
+        maximum = int(
+            (Decimal(str(limits["maxUserInputTemperature"])) * 100).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
+    except (KeyError, InvalidOperation, TypeError, ValueError, OverflowError) as error:
+        raise ValueError("Invalid Plejd thermostat temperature limits") from error
+
+    if minimum < -32767 or maximum > 32767 or minimum >= maximum:
+        raise ValueError("Invalid Plejd thermostat temperature limits")
+    return minimum, maximum
+
+
 def device_map(data):
     rooms = {
         room.get("roomId"): room.get("title", "Unassigned")
@@ -115,16 +145,32 @@ def device_map(data):
         room = rooms.get(device.get("roomId"), "Unassigned")
         dimmable = bool(traits & 0x02)
         for output, address in output_mappings(data, device_id):
+            setting = settings_by_output.get((device_id, output))
             temperature_range = None
             if traits & 0x04 and dimmable:
-                setting = settings_by_output.get((device_id, output))
                 if setting is not None:
                     temperature_range = color_temperature_range(setting)
             tunable_white = temperature_range is not None
             min_mireds, max_mireds = temperature_range or (0, 0)
+            thermostat = bool(traits & 0x20) and not bool(traits & 0x80)
+            min_heat_setpoint, max_heat_setpoint = (
+                thermostat_temperature_range(setting or {})
+                if thermostat
+                else (0, 0)
+            )
             mapped.setdefault(
                 address,
-                (name, room, dimmable, tunable_white, min_mireds, max_mireds),
+                (
+                    name,
+                    room,
+                    dimmable,
+                    tunable_white,
+                    min_mireds,
+                    max_mireds,
+                    thermostat,
+                    min_heat_setpoint,
+                    max_heat_setpoint,
+                ),
             )
 
     return sorted(
@@ -180,11 +226,15 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         tunable_white,
         min_mireds,
         max_mireds,
+        thermostat,
+        min_heat_setpoint,
+        max_heat_setpoint,
     ) in mappings:
         map_lines.append(
             f"\t{{ {address}, {c_string(name)}, {c_string(room)}, "
             f"{1 if dimmable else 0}, {1 if tunable_white else 0}, "
-            f"{min_mireds}, {max_mireds} }},"
+            f"{min_mireds}, {max_mireds}, {1 if thermostat else 0}, "
+            f"{min_heat_setpoint}, {max_heat_setpoint} }},"
         )
     map_lines.extend(["};", ""])
 

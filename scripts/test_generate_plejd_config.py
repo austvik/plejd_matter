@@ -16,8 +16,8 @@ class DeviceMapTest(unittest.TestCase):
         self.assertEqual(
             device_map(data),
             [
-                (17, "Dimmer", "Unassigned", True, False, 0, 0),
-                (18, "Relay", "Unassigned", False, False, 0, 0),
+                (17, "Dimmer", "Unassigned", True, False, 0, 0, False, 0, 0),
+                (18, "Relay", "Unassigned", False, False, 0, 0, False, 0, 0),
             ],
         )
 
@@ -50,8 +50,8 @@ class DeviceMapTest(unittest.TestCase):
         self.assertEqual(
             device_map(data),
             [
-                (17, "Tunable", "Unassigned", True, True, 154, 370),
-                (18, "Tunable", "Unassigned", True, True, 250, 455),
+                (17, "Tunable", "Unassigned", True, True, 154, 370, False, 0, 0),
+                (18, "Tunable", "Unassigned", True, True, 250, 455, False, 0, 0),
             ],
         )
 
@@ -63,7 +63,45 @@ class DeviceMapTest(unittest.TestCase):
 
         self.assertEqual(
             device_map(data),
-            [(19, "Unknown", "Unassigned", False, False, 0, 0)],
+            [(19, "Unknown", "Unassigned", False, False, 0, 0, False, 0, 0)],
+        )
+
+    def test_floor_thermostat_uses_user_temperature_limits(self):
+        data = {
+            "devices": [
+                {"deviceId": "thermostat", "title": "Floor", "traits": "0x28"},
+            ],
+            "outputAddress": {"thermostat": [20]},
+            "outputSettings": [
+                {
+                    "deviceId": "thermostat",
+                    "output": 0,
+                    "climateSettings": {
+                        "temperatureLimits": {
+                            "minUserInputTemperature": 15,
+                            "maxUserInputTemperature": 27,
+                        }
+                    },
+                }
+            ],
+        }
+
+        self.assertEqual(
+            device_map(data),
+            [(20, "Floor", "Unassigned", False, False, 0, 0, True, 1500, 2700)],
+        )
+
+    def test_pwm_climate_output_is_not_mapped_as_supported_thermostat(self):
+        data = {
+            "devices": [
+                {"deviceId": "pwm", "title": "PWM", "traits": "0xA8"},
+            ],
+            "outputAddress": {"pwm": [21]},
+        }
+
+        self.assertEqual(
+            device_map(data),
+            [(21, "PWM", "Unassigned", False, False, 0, 0, False, 0, 0)],
         )
 
 

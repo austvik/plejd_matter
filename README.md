@@ -1,9 +1,10 @@
 # Plejd Matter Gateway
 
-A gateway that reads and controls Plejd Bluetooth Mesh lights through Matter.
-Mapped outputs support On/Off; outputs marked dimmable by Plejd also expose
-brightness control. Tunable-white outputs expose Matter color-temperature
-control when their Plejd diagnostics include the `TEMP` trait and range.
+A gateway that reads and controls Plejd Bluetooth Mesh lights and supported
+non-PWM thermostats through Matter. Mapped lights support On/Off; outputs
+marked dimmable by Plejd also expose brightness control. Tunable-white outputs
+expose Matter color-temperature control when their Plejd diagnostics include
+the `TEMP` trait and range.
 
 ## Target hardware
 
@@ -19,6 +20,8 @@ control when their Plejd diagnostics include the `TEMP` trait and range.
 3. Expose mapped light state and Plejd connection reachability through Matter.
 4. Implement and hardware-verify Matter On/Off, brightness, and tunable-white
    color-temperature control for mapped light outputs.
+5. [x] Expose supported Plejd thermostats through Matter and verify their state
+   and controls on hardware.
 
 The firmware scans for BLE advertisers named `P mesh`, trying another device
 if a connection attempt fails. It authenticates with `PLEJD_CRYPTO_KEY`,
@@ -27,21 +30,33 @@ every five seconds. It decrypts LastData state and button events, maps output
 addresses to device and room names from Home Assistant diagnostics, and logs
 state changes plus button press/release events. Two presses within 500 ms are
 marked as a double-click heuristic. Matter creates a bridged light endpoint for
-every mapped output, reports state changes and Plejd connection reachability,
-and supports Wi-Fi commissioning through the nRF7002. Outputs with Plejd's
-`DIM` trait expose Matter Level Control. Outputs with both Plejd's `DIM` and
+each mapped light and a thermostat endpoint for each supported non-PWM climate
+output. It reports state changes
+and Plejd connection reachability, and supports Wi-Fi commissioning through the
+nRF7002. Outputs with Plejd's `DIM` trait expose Matter Level Control. Outputs
+with both Plejd's `DIM` and
 `TEMP` traits and color-temperature settings also expose Matter Color Control;
 other outputs remain On/Off-only. Every light exposes the required Matter
 Groups cluster without persisting memberships: `NameSupport` and `FeatureMap`
 are zero; membership reports capacity zero and an empty list; `AddGroup` returns
 `ResourceExhausted`; `ViewGroup` and `RemoveGroup` return `NotFound`; and
 `RemoveAllGroups` succeeds. `AddGroupIfIdentifying` returns
-`ResourceExhausted` only while identifying. Persistent group creation and
-storage remain on the backlog.
-Matter commissioning and live state reporting have been verified on hardware
-with `chip-tool` and Apple Home. Apple Home discovered 34 bridged accessories,
-and a physical Plejd switch update was reflected in the app. Matter control is
-implemented; On/Off works in both directions. After initializing dynamic
+`ResourceExhausted` only while identifying.
+Thermostats expose Matter Thermostat and Temperature Measurement clusters,
+using Plejd's packed state for local temperature, heating setpoint, operating
+mode, and heating state. Setpoint and Off/Heat writes are sent through Plejd's
+thermostat commands. Their Groups cluster uses the same zero-membership
+behavior as lights. PWM-regulated climate outputs are not yet supported.
+Bridged endpoints report Plejd as the vendor, a type-specific product name,
+and the stable bridge ID as the serial number; diagnostics do not include the
+physical product model or serial number.
+Light commissioning, state reporting, and controls have been verified on
+hardware with `chip-tool` and Apple Home. Thermostat endpoints appear in Apple
+Home, and setpoint changes are reflected on the wall thermostat. Apple Home
+previously discovered
+34 bridged light accessories,
+and a physical Plejd switch update was reflected in the app. On/Off works in
+both directions. After initializing dynamic
 Level Control server state, Apple Home slider requests now reach Plejd with
 their brightness values preserved, and dimming works on hardware. Tunable-white
 control converts Matter mireds to the Kelvin expected by Plejd's white-balance
@@ -51,10 +66,11 @@ initial tunable-white temperature from each `TEMP` output. The startup query was
 tested with the tunable-white light at Plejd address 29. The disabled bridge
 placeholder uses Matter light types so the generated command dispatcher
 includes Level Control and Color Control;
-Apple Home's `MoveToLevelWithOnOff` command was previously rejected as an
-unknown Level Control cluster. Dynamic endpoint Descriptor lists are bounded
-by the generated Matter attribute buffer size to prevent endpoint-registration
-failures.
+Apple Home's `MoveToLevelWithOnOff` command was previously rejected as an unknown Level
+Control cluster. The generated ZAP model includes light and thermostat types
+so their dynamic clusters are dispatched. Dynamic endpoint Descriptor lists
+are bounded by the generated Matter attribute buffer size to prevent endpoint
+registration failures.
 Unrelated BLE advertisers are ignored.
 
 ## Firmware modules
@@ -63,7 +79,7 @@ Unrelated BLE advertisers are ignored.
 `auth.c` handles the challenge-response handshake, while `plejd.c` contains
 Plejd UUIDs and LastData cryptography. `device_map.c` exposes the generated
 device and room mapping. `monitor.c` handles polling, subscriptions, state
-events, and queued encrypted On/Off, brightness, and color-temperature writes;
+events, and queued encrypted light and thermostat controls;
 `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
 `main.c` initializes the crypto module and starts the Matter event loop. The
 build generates the crypto key and device map as separate files from local
@@ -71,11 +87,11 @@ configuration.
 
 ## Backlog
 
-- Identify Plejd thermostat devices and add Matter state reporting and control.
+- Add support for PWM-regulated Plejd climate outputs.
 - Identify Plejd scenes and add Matter scene discovery and control.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add unit tests for firmware behavior; configuration and Matter model
-  generation tests are available.
+- Add more firmware unit tests; focused decoder, configuration, and Matter
+  model-generation tests are available.
 
 ## Home Assistant diagnostics
 

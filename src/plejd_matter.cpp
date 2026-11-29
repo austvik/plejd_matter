@@ -98,6 +98,37 @@ DECLARE_DYNAMIC_ATTRIBUTE(Groups::Attributes::NameSupport::Id, BITMAP8, 1, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE(Groups::Attributes::ClusterRevision::Id, INT16U, 2, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
 
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(thermostatAttrs)
+DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::LocalTemperature::Id, INT16S, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::OccupiedHeatingSetpoint::Id,
+				  INT16S, 2, ZAP_ATTRIBUTE_MASK(WRITABLE)),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::MinHeatSetpointLimit::Id,
+				  INT16S, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::MaxHeatSetpointLimit::Id,
+				  INT16S, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::ControlSequenceOfOperation::Id,
+				  ENUM8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::SystemMode::Id, ENUM8, 1,
+				  ZAP_ATTRIBUTE_MASK(WRITABLE)),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::ThermostatRunningState::Id,
+				  BITMAP16, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::FeatureMap::Id, BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(Thermostat::Attributes::ClusterRevision::Id, INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
+
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(temperatureMeasurementAttrs)
+DECLARE_DYNAMIC_ATTRIBUTE(TemperatureMeasurement::Attributes::MeasuredValue::Id,
+			  INT16S, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(TemperatureMeasurement::Attributes::MinMeasuredValue::Id,
+				  INT16S, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(TemperatureMeasurement::Attributes::MaxMeasuredValue::Id,
+				  INT16S, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(TemperatureMeasurement::Attributes::FeatureMap::Id,
+				  BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(TemperatureMeasurement::Attributes::ClusterRevision::Id,
+				  INT16U, 2, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
+
 constexpr chip::CommandId onOffIncomingCommands[] = {
 	OnOff::Commands::Off::Id,
 	OnOff::Commands::On::Id,
@@ -146,6 +177,11 @@ constexpr chip::CommandId groupsGeneratedCommands[] = {
 	chip::kInvalidCommandId,
 };
 
+constexpr chip::CommandId thermostatIncomingCommands[] = {
+	Thermostat::Commands::SetpointRaiseLower::Id,
+	chip::kInvalidCommandId,
+};
+
 DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedLightClusters)
 DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 			onOffIncomingCommands, nullptr),
@@ -185,14 +221,32 @@ DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
 
+DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedThermostatClusters)
+DECLARE_DYNAMIC_CLUSTER(Thermostat::Id, thermostatAttrs,
+			ZAP_CLUSTER_MASK(SERVER), thermostatIncomingCommands,
+			nullptr),
+	DECLARE_DYNAMIC_CLUSTER(TemperatureMeasurement::Id,
+				temperatureMeasurementAttrs,
+				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs,
+				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Groups::Id, groupsAttrs, ZAP_CLUSTER_MASK(SERVER),
+				groupsIncomingCommands, groupsGeneratedCommands),
+	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id,
+				bridgedDeviceBasicAttrs,
+				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER_LIST_END;
+
 DECLARE_DYNAMIC_ENDPOINT(bridgedLightEndpoint, bridgedLightClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedDimmableLightEndpoint, bridgedDimmableLightClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedTunableWhiteLightEndpoint,
 			 bridgedTunableWhiteLightClusters);
+DECLARE_DYNAMIC_ENDPOINT(bridgedThermostatEndpoint, bridgedThermostatClusters);
 
 constexpr uint8_t kBridgedOnOffEndpointVersion = 3;
 constexpr chip::DeviceTypeId kDimmableLightDeviceType = 0x0101;
 constexpr chip::DeviceTypeId kColorTemperatureLightDeviceType = 0x010c;
+constexpr chip::DeviceTypeId kThermostatDeviceType = 0x0301;
 constexpr chip::EndpointId kAggregatorEndpointId = 1;
 constexpr size_t kAddressCount = 256;
 
@@ -215,11 +269,19 @@ constexpr EmberAfDeviceType kBridgedColorTemperatureLightDeviceTypes[] = {
 	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
 };
 
+constexpr EmberAfDeviceType kBridgedThermostatDeviceTypes[] = {
+	{ kThermostatDeviceType, 4 },
+	{ static_cast<chip::DeviceTypeId>(Nrf::MatterBridgedDevice::DeviceType::BridgedNode),
+	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
+};
+
 constexpr size_t kLightDataVersionSize = MATTER_ARRAY_SIZE(bridgedLightClusters);
 constexpr size_t kDimmableLightDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedDimmableLightClusters);
 constexpr size_t kTunableWhiteLightDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedTunableWhiteLightClusters);
+constexpr size_t kThermostatDataVersionSize =
+	MATTER_ARRAY_SIZE(bridgedThermostatClusters);
 
 class PlejdGroupsCommandHandler final : public chip::app::CommandHandlerInterface {
 public:
@@ -293,7 +355,11 @@ public:
 	PlejdOnOffLight(const char *uniqueId, const char *nodeLabel, bool dimmable,
 			bool tunableWhite, uint16_t colorTempMinMireds,
 			uint16_t colorTempMaxMireds)
-		: MatterBridgedDevice(uniqueId, nodeLabel), mDimmable(dimmable),
+		: MatterBridgedDevice(uniqueId, nodeLabel,
+				      tunableWhite ? "Plejd Tunable White Light" :
+				      dimmable ? "Plejd Dimmable Light" :
+						 "Plejd On/Off Light"),
+		  mDimmable(dimmable),
 		  mTunableWhite(tunableWhite),
 		  mColorTempMinMireds(colorTempMinMireds),
 		  mColorTempMaxMireds(colorTempMaxMireds),
@@ -749,8 +815,467 @@ private:
 	bool mReachable{ true };
 };
 
+class PlejdThermostatDevice final : public Nrf::MatterBridgedDevice {
+public:
+	PlejdThermostatDevice(const char *uniqueId, const char *nodeLabel,
+			      int16_t minSetpointCenti,
+			      int16_t maxSetpointCenti)
+		: MatterBridgedDevice(uniqueId, nodeLabel, "Plejd Thermostat"),
+		  mMinSetpointCenti(minSetpointCenti),
+		  mMaxSetpointCenti(maxSetpointCenti)
+	{
+		mDataVersionSize = kThermostatDataVersionSize;
+		mEp = &bridgedThermostatEndpoint;
+		mDeviceTypeList = kBridgedThermostatDeviceTypes;
+		mDeviceTypeListSize = MATTER_ARRAY_SIZE(kBridgedThermostatDeviceTypes);
+		mDataVersion = static_cast<chip::DataVersion *>(
+			chip::Platform::MemoryAlloc(sizeof(chip::DataVersion) *
+						    mDataVersionSize));
+		if (mDataVersion != nullptr) {
+			std::memset(mDataVersion, 0,
+				    sizeof(chip::DataVersion) * mDataVersionSize);
+		}
+		mHeatingSetpointCenti = mMinSetpointCenti > 2000 ?
+			mMinSetpointCenti :
+			mMaxSetpointCenti < 2000 ? mMaxSetpointCenti : 2000;
+	}
+
+	bool IsReady() const { return mDataVersion != nullptr; }
+
+	uint16_t GetDeviceType() const override
+	{
+		return kThermostatDeviceType;
+	}
+
+	CHIP_ERROR HandleRead(ClusterId clusterId, AttributeId attributeId,
+			      uint8_t *buffer, uint16_t maxReadLength) override
+	{
+		if (clusterId == Groups::Id) {
+			switch (attributeId) {
+			case Groups::Attributes::NameSupport::Id: {
+				const uint8_t nameSupport = 0;
+				return CopyAttribute(&nameSupport, sizeof(nameSupport),
+						     buffer, maxReadLength);
+			}
+			case Groups::Attributes::FeatureMap::Id: {
+				const uint32_t featureMap = 0;
+				return CopyAttribute(&featureMap, sizeof(featureMap),
+						     buffer, maxReadLength);
+			}
+			case Groups::Attributes::ClusterRevision::Id: {
+				const uint16_t revision = 4;
+				return CopyAttribute(&revision, sizeof(revision),
+						     buffer, maxReadLength);
+			}
+			default:
+				return CHIP_ERROR_INVALID_ARGUMENT;
+			}
+		}
+		if (clusterId == Thermostat::Id) {
+			switch (attributeId) {
+			case Thermostat::Attributes::LocalTemperature::Id:
+				return CopyAttribute(&mLocalTemperatureCenti,
+						     sizeof(mLocalTemperatureCenti),
+						     buffer, maxReadLength);
+			case Thermostat::Attributes::OccupiedHeatingSetpoint::Id:
+				return CopyAttribute(&mHeatingSetpointCenti,
+						     sizeof(mHeatingSetpointCenti),
+						     buffer, maxReadLength);
+			case Thermostat::Attributes::MinHeatSetpointLimit::Id:
+				return CopyAttribute(&mMinSetpointCenti,
+						     sizeof(mMinSetpointCenti),
+						     buffer, maxReadLength);
+			case Thermostat::Attributes::MaxHeatSetpointLimit::Id:
+				return CopyAttribute(&mMaxSetpointCenti,
+						     sizeof(mMaxSetpointCenti),
+						     buffer, maxReadLength);
+			case Thermostat::Attributes::ControlSequenceOfOperation::Id: {
+				const auto sequence =
+					Thermostat::ControlSequenceOfOperationEnum::kHeatingOnly;
+				return CopyAttribute(&sequence, sizeof(sequence), buffer,
+						     maxReadLength);
+			}
+			case Thermostat::Attributes::SystemMode::Id:
+				return CopyAttribute(&mSystemMode, sizeof(mSystemMode),
+						     buffer, maxReadLength);
+			case Thermostat::Attributes::ThermostatRunningState::Id:
+				return CopyAttribute(&mRunningState,
+						     sizeof(mRunningState), buffer,
+						     maxReadLength);
+			case Thermostat::Attributes::FeatureMap::Id: {
+				const uint32_t featureMap = 0x01;
+				return CopyAttribute(&featureMap, sizeof(featureMap),
+						     buffer, maxReadLength);
+			}
+			case Thermostat::Attributes::ClusterRevision::Id: {
+				const uint16_t revision = 9;
+				return CopyAttribute(&revision, sizeof(revision),
+						     buffer, maxReadLength);
+			}
+			default:
+				return CHIP_ERROR_INVALID_ARGUMENT;
+			}
+		}
+		if (clusterId == TemperatureMeasurement::Id) {
+			switch (attributeId) {
+			case TemperatureMeasurement::Attributes::MeasuredValue::Id:
+				return CopyAttribute(&mLocalTemperatureCenti,
+						     sizeof(mLocalTemperatureCenti),
+						     buffer, maxReadLength);
+			case TemperatureMeasurement::Attributes::MinMeasuredValue::Id: {
+				const int16_t minimum = -27315;
+				return CopyAttribute(&minimum, sizeof(minimum), buffer,
+						     maxReadLength);
+			}
+			case TemperatureMeasurement::Attributes::MaxMeasuredValue::Id: {
+				const int16_t maximum = 32766;
+				return CopyAttribute(&maximum, sizeof(maximum), buffer,
+						     maxReadLength);
+			}
+			case TemperatureMeasurement::Attributes::FeatureMap::Id: {
+				const uint32_t featureMap = 0;
+				return CopyAttribute(&featureMap, sizeof(featureMap),
+						     buffer, maxReadLength);
+			}
+			case TemperatureMeasurement::Attributes::ClusterRevision::Id: {
+				const uint16_t revision = 4;
+				return CopyAttribute(&revision, sizeof(revision), buffer,
+						     maxReadLength);
+			}
+			default:
+				return CHIP_ERROR_INVALID_ARGUMENT;
+			}
+		}
+		return CHIP_ERROR_INVALID_ARGUMENT;
+	}
+
+	CHIP_ERROR HandleWrite(ClusterId clusterId, AttributeId attributeId,
+			       uint8_t *buffer, size_t size) override
+	{
+		if (clusterId == BridgedDeviceBasicInformation::Id &&
+		    attributeId == BridgedDeviceBasicInformation::Attributes::NodeLabel::Id) {
+			return HandleWriteDeviceBasicInformation(clusterId, attributeId,
+								 buffer, size);
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::OccupiedHeatingSetpoint::Id &&
+		    buffer != nullptr && size == sizeof(mHeatingSetpointCenti)) {
+			int16_t setpointCenti;
+			std::memcpy(&setpointCenti, buffer, sizeof(setpointCenti));
+			if (setpointCenti < mMinSetpointCenti ||
+			    setpointCenti > mMaxSetpointCenti) {
+				return CHIP_ERROR_INVALID_ARGUMENT;
+			}
+			return CHIP_NO_ERROR;
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::SystemMode::Id &&
+		    buffer != nullptr && size == sizeof(mSystemMode)) {
+			const auto mode =
+				static_cast<Thermostat::SystemModeEnum>(*buffer);
+			if (mode != Thermostat::SystemModeEnum::kOff &&
+			    mode != Thermostat::SystemModeEnum::kHeat) {
+				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+			}
+			return CHIP_NO_ERROR;
+		}
+		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+	}
+
+	CHIP_ERROR HandleAttributeChange(ClusterId clusterId, AttributeId attributeId,
+					 void *data, size_t dataSize) override
+	{
+		if (clusterId == BridgedDeviceBasicInformation::Id) {
+			return HandleWriteDeviceBasicInformation(clusterId, attributeId,
+								 data, dataSize);
+		}
+		if (clusterId == chip::app::Clusters::Identify::Id) {
+			return HandleWriteIdentify(attributeId, data, dataSize);
+		}
+		if (data == nullptr) {
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::LocalTemperature::Id &&
+		    dataSize == sizeof(mLocalTemperatureCenti)) {
+			std::memcpy(&mLocalTemperatureCenti, data, dataSize);
+			return CHIP_NO_ERROR;
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::OccupiedHeatingSetpoint::Id &&
+		    dataSize == sizeof(mHeatingSetpointCenti)) {
+			std::memcpy(&mHeatingSetpointCenti, data, dataSize);
+			return CHIP_NO_ERROR;
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::SystemMode::Id &&
+		    dataSize == sizeof(mSystemMode)) {
+			std::memcpy(&mSystemMode, data, dataSize);
+			return CHIP_NO_ERROR;
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::ThermostatRunningState::Id &&
+		    dataSize == sizeof(mRunningState)) {
+			std::memcpy(&mRunningState, data, dataSize);
+			return CHIP_NO_ERROR;
+		}
+		if (clusterId == TemperatureMeasurement::Id &&
+		    attributeId == TemperatureMeasurement::Attributes::MeasuredValue::Id &&
+		    dataSize == sizeof(mLocalTemperatureCenti)) {
+			std::memcpy(&mLocalTemperatureCenti, data, dataSize);
+			return CHIP_NO_ERROR;
+		}
+		return CHIP_ERROR_INVALID_ARGUMENT;
+	}
+
+private:
+	int16_t mMinSetpointCenti;
+	int16_t mMaxSetpointCenti;
+	int16_t mLocalTemperatureCenti{ INT16_MIN };
+	int16_t mHeatingSetpointCenti{ 2000 };
+	Thermostat::SystemModeEnum mSystemMode{
+		Thermostat::SystemModeEnum::kHeat
+	};
+	chip::BitMask<Thermostat::RelayStateBitmap> mRunningState{};
+};
+
+class PlejdThermostatProvider final : public Nrf::BridgedDeviceDataProvider {
+public:
+	PlejdThermostatProvider(uint8_t address, int16_t minSetpointCenti,
+				int16_t maxSetpointCenti)
+		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
+		  mAddress(address), mMinSetpointCenti(minSetpointCenti),
+		  mMaxSetpointCenti(maxSetpointCenti),
+		  mHeatingSetpointCenti(minSetpointCenti > 2000 ?
+						minSetpointCenti :
+						maxSetpointCenti < 2000 ?
+						maxSetpointCenti : 2000)
+	{
+	}
+
+	void Init() override {}
+
+	void NotifyUpdateState(ClusterId clusterId, AttributeId attributeId,
+			       void *data, size_t dataSize) override
+	{
+		mUpdateAttributeCallback(*this, clusterId, attributeId, data, dataSize);
+	}
+
+	CHIP_ERROR UpdateState(ClusterId clusterId, AttributeId attributeId,
+			       uint8_t *buffer) override
+	{
+		if (buffer == nullptr) {
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::OccupiedHeatingSetpoint::Id) {
+			int16_t setpointCenti;
+			std::memcpy(&setpointCenti, buffer, sizeof(setpointCenti));
+			return SetHeatingSetpoint(setpointCenti);
+		}
+		if (clusterId == Thermostat::Id &&
+		    attributeId == Thermostat::Attributes::SystemMode::Id) {
+			const auto mode =
+				static_cast<Thermostat::SystemModeEnum>(*buffer);
+			if (mode == Thermostat::SystemModeEnum::kOff) {
+				return SetPlejdMode(0);
+			}
+			if (mode == Thermostat::SystemModeEnum::kHeat) {
+				return SetPlejdMode(7);
+			}
+			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+		}
+		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+	}
+
+	void SetState(int16_t localTemperatureCenti, bool localTemperatureKnown,
+		      int16_t heatingSetpointCenti, uint8_t plejdMode,
+		      bool heatingKnown, bool heating)
+	{
+		const int16_t reportedTemperature = localTemperatureKnown ?
+			localTemperatureCenti : INT16_MIN;
+		if (mLocalTemperatureCenti != reportedTemperature) {
+			mLocalTemperatureCenti = reportedTemperature;
+			NotifyUpdateState(Thermostat::Id,
+					  Thermostat::Attributes::LocalTemperature::Id,
+					  &mLocalTemperatureCenti,
+					  sizeof(mLocalTemperatureCenti));
+			NotifyUpdateState(
+				TemperatureMeasurement::Id,
+				TemperatureMeasurement::Attributes::MeasuredValue::Id,
+				&mLocalTemperatureCenti, sizeof(mLocalTemperatureCenti));
+		}
+		if (mHeatingSetpointCenti != heatingSetpointCenti) {
+			mHeatingSetpointCenti = heatingSetpointCenti;
+			NotifyUpdateState(
+				Thermostat::Id,
+				Thermostat::Attributes::OccupiedHeatingSetpoint::Id,
+				&mHeatingSetpointCenti, sizeof(mHeatingSetpointCenti));
+		}
+
+		const auto systemMode = plejdMode == 0U ?
+			Thermostat::SystemModeEnum::kOff :
+			Thermostat::SystemModeEnum::kHeat;
+		if (mSystemMode != systemMode) {
+			mSystemMode = systemMode;
+			NotifyUpdateState(Thermostat::Id,
+					  Thermostat::Attributes::SystemMode::Id,
+					  &mSystemMode, sizeof(mSystemMode));
+		}
+		if (heatingKnown) {
+			chip::BitMask<Thermostat::RelayStateBitmap> runningState;
+			if (heating) {
+				runningState.Set(Thermostat::RelayStateBitmap::kHeat);
+			}
+			if (mRunningState.Raw() != runningState.Raw()) {
+				mRunningState = runningState;
+				NotifyUpdateState(
+					Thermostat::Id,
+					Thermostat::Attributes::ThermostatRunningState::Id,
+					&mRunningState, sizeof(mRunningState));
+			}
+		}
+	}
+
+	void SetReachable(bool reachable)
+	{
+		if (mReachable == reachable) {
+			return;
+		}
+		mReachable = reachable;
+		NotifyUpdateState(
+			BridgedDeviceBasicInformation::Id,
+			BridgedDeviceBasicInformation::Attributes::Reachable::Id,
+			&mReachable, sizeof(mReachable));
+	}
+
+	chip::Protocols::InteractionModel::Status AdjustSetpoint(int8_t amount)
+	{
+		int32_t setpoint = static_cast<int32_t>(mHeatingSetpointCenti) +
+				   static_cast<int32_t>(amount) * 10;
+		if (setpoint < mMinSetpointCenti) {
+			setpoint = mMinSetpointCenti;
+		}
+		if (setpoint > mMaxSetpointCenti) {
+			setpoint = mMaxSetpointCenti;
+		}
+		return SetHeatingSetpoint(static_cast<int16_t>(setpoint)) ==
+			       CHIP_NO_ERROR ?
+			chip::Protocols::InteractionModel::Status::Success :
+			chip::Protocols::InteractionModel::Status::Failure;
+	}
+
+private:
+	CHIP_ERROR SetHeatingSetpoint(int16_t setpointCenti)
+	{
+		if (setpointCenti < mMinSetpointCenti ||
+		    setpointCenti > mMaxSetpointCenti) {
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+		const int error = plejd_monitor_write_thermostat_setpoint(
+			mAddress, setpointCenti);
+		if (error != 0) {
+			return MapMonitorError(error);
+		}
+		if (mHeatingSetpointCenti != setpointCenti) {
+			mHeatingSetpointCenti = setpointCenti;
+			NotifyUpdateState(
+				Thermostat::Id,
+				Thermostat::Attributes::OccupiedHeatingSetpoint::Id,
+				&mHeatingSetpointCenti, sizeof(mHeatingSetpointCenti));
+		}
+		return CHIP_NO_ERROR;
+	}
+
+	CHIP_ERROR SetPlejdMode(uint8_t mode)
+	{
+		const int error = plejd_monitor_write_thermostat_mode(mAddress, mode);
+		if (error != 0) {
+			return MapMonitorError(error);
+		}
+		const auto systemMode = mode == 0U ?
+			Thermostat::SystemModeEnum::kOff :
+			Thermostat::SystemModeEnum::kHeat;
+		if (mSystemMode != systemMode) {
+			mSystemMode = systemMode;
+			NotifyUpdateState(Thermostat::Id,
+					  Thermostat::Attributes::SystemMode::Id,
+					  &mSystemMode, sizeof(mSystemMode));
+		}
+		return CHIP_NO_ERROR;
+	}
+
+	static CHIP_ERROR MapMonitorError(int error)
+	{
+		switch (error) {
+		case 0:
+			return CHIP_NO_ERROR;
+		case -ENOTCONN:
+			return CHIP_ERROR_INCORRECT_STATE;
+		case -ENOTSUP:
+			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+		case -ENOENT:
+			return CHIP_ERROR_NOT_FOUND;
+		case -ENOBUFS:
+			return CHIP_ERROR_NO_MEMORY;
+		case -EINVAL:
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		default:
+			return CHIP_ERROR_INTERNAL;
+		}
+	}
+
+	uint8_t mAddress;
+	int16_t mMinSetpointCenti;
+	int16_t mMaxSetpointCenti;
+	int16_t mLocalTemperatureCenti{ INT16_MIN };
+	int16_t mHeatingSetpointCenti;
+	Thermostat::SystemModeEnum mSystemMode{
+		Thermostat::SystemModeEnum::kHeat
+	};
+	chip::BitMask<Thermostat::RelayStateBitmap> mRunningState{};
+	bool mReachable{ true };
+};
+
+class PlejdThermostatCommandHandler final :
+	public chip::app::CommandHandlerInterface {
+public:
+	PlejdThermostatCommandHandler(chip::EndpointId endpointId,
+				      PlejdThermostatProvider *provider)
+		: CommandHandlerInterface(chip::MakeOptional(endpointId),
+					  Thermostat::Id),
+		  mProvider(provider)
+	{
+	}
+
+	CHIP_ERROR Init()
+	{
+		return chip::app::CommandHandlerInterfaceRegistry::Instance()
+			.RegisterCommandHandler(this);
+	}
+
+	void InvokeCommand(HandlerContext &ctx) override
+	{
+		HandleCommand<Thermostat::Commands::SetpointRaiseLower::DecodableType>(
+			ctx, [this](HandlerContext &commandContext,
+				    const auto &request) {
+				auto status =
+					request.mode == Thermostat::SetpointRaiseLowerModeEnum::kHeat ?
+					mProvider->AdjustSetpoint(request.amount) :
+					chip::Protocols::InteractionModel::Status::UnsupportedCommand;
+				commandContext.mCommandHandler.AddStatus(
+					commandContext.mRequestPath, status);
+			});
+	}
+
+private:
+	PlejdThermostatProvider *mProvider;
+};
+
 PlejdOnOffProvider *sProviders[kAddressCount]{};
+PlejdThermostatProvider *sThermostatProviders[kAddressCount]{};
 PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
+PlejdThermostatCommandHandler *sThermostatCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
 bool sPlejdDiscoveryInitialized = false;
 bool sMatterBleAdvertisingStarted = false;
@@ -765,6 +1290,13 @@ struct OutputUpdate {
 	bool reachable;
 	bool updateColorTemperature;
 	uint16_t colorTemperatureMireds;
+	bool updateThermostat;
+	int16_t localTemperatureCenti;
+	bool localTemperatureKnown;
+	int16_t heatingSetpointCenti;
+	uint8_t thermostatMode;
+	bool heatingKnown;
+	bool heating;
 };
 
 void ApplyUpdate(intptr_t context)
@@ -776,6 +1308,17 @@ void ApplyUpdate(intptr_t context)
 				provider->SetReachable(update->reachable);
 			}
 		}
+		for (auto *provider : sThermostatProviders) {
+			if (provider != nullptr) {
+				provider->SetReachable(update->reachable);
+			}
+		}
+	} else if (update->updateThermostat &&
+		   sThermostatProviders[update->address] != nullptr) {
+		sThermostatProviders[update->address]->SetState(
+			update->localTemperatureCenti, update->localTemperatureKnown,
+			update->heatingSetpointCenti, update->thermostatMode,
+			update->heatingKnown, update->heating);
 	} else if (sProviders[update->address] != nullptr) {
 		sProviders[update->address]->SetState(update->on,
 						      update->updateLevel,
@@ -807,11 +1350,12 @@ int ScheduleUpdate(const OutputUpdate &update)
 	return 0;
 }
 
-CHIP_ERROR AddMappedLights()
+CHIP_ERROR AddMappedDevices()
 {
 	const size_t deviceCount = plejd_device_map_count();
 	if (deviceCount == 0 || deviceCount > Nrf::BridgeManager::kMaxBridgedDevices) {
-		LOG_ERR("Mapped Plejd light count is invalid: %u", static_cast<unsigned int>(deviceCount));
+		LOG_ERR("Mapped Plejd output count is invalid: %u",
+			static_cast<unsigned int>(deviceCount));
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	}
 
@@ -819,13 +1363,23 @@ CHIP_ERROR AddMappedLights()
 		const auto *entry = plejd_device_map_at(i);
 		if (entry == nullptr || entry->address == 0U || entry->name == nullptr ||
 		    entry->name[0] == '\0' ||
-		    sProviders[entry->address] != nullptr) {
+		    sProviders[entry->address] != nullptr ||
+		    sThermostatProviders[entry->address] != nullptr) {
 			LOG_ERR("Invalid or duplicate Plejd output address at map index %u",
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;
 		}
 		const bool dimmable = entry->dimmable != 0U;
 		const bool tunableWhite = entry->tunable_white != 0U;
+		const bool thermostat = entry->thermostat != 0U;
+		if (thermostat &&
+		    (dimmable || tunableWhite ||
+		     entry->min_heat_setpoint_centi >=
+			     entry->max_heat_setpoint_centi)) {
+			LOG_ERR("Invalid or ambiguous Plejd thermostat mapping for address %u",
+				entry->address);
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
 		if (tunableWhite &&
 		    (!dimmable || entry->color_temp_min_mireds == 0U ||
 		     entry->color_temp_min_mireds >= entry->color_temp_max_mireds)) {
@@ -839,13 +1393,36 @@ CHIP_ERROR AddMappedLights()
 		std::snprintf(uniqueId, sizeof(uniqueId), "plejd-%02X", entry->address);
 		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", entry->name);
 
-		auto *device = chip::Platform::New<PlejdOnOffLight>(
-			uniqueId, nodeLabel, dimmable, tunableWhite,
-			entry->color_temp_min_mireds,
-			entry->color_temp_max_mireds);
-		auto *provider = chip::Platform::New<PlejdOnOffProvider>(
-			entry->address, dimmable, tunableWhite);
-		if (device == nullptr || provider == nullptr || !device->IsReady()) {
+		Nrf::MatterBridgedDevice *device = nullptr;
+		Nrf::BridgedDeviceDataProvider *provider = nullptr;
+		bool deviceReady = false;
+		if (thermostat) {
+			auto *thermostatDevice =
+				chip::Platform::New<PlejdThermostatDevice>(
+					uniqueId, nodeLabel,
+					entry->min_heat_setpoint_centi,
+					entry->max_heat_setpoint_centi);
+			auto *thermostatProvider =
+				chip::Platform::New<PlejdThermostatProvider>(
+					entry->address,
+					entry->min_heat_setpoint_centi,
+					entry->max_heat_setpoint_centi);
+			device = thermostatDevice;
+			provider = thermostatProvider;
+			deviceReady = thermostatDevice != nullptr &&
+				      thermostatDevice->IsReady();
+		} else {
+			auto *lightDevice = chip::Platform::New<PlejdOnOffLight>(
+				uniqueId, nodeLabel, dimmable, tunableWhite,
+				entry->color_temp_min_mireds,
+				entry->color_temp_max_mireds);
+			auto *lightProvider = chip::Platform::New<PlejdOnOffProvider>(
+				entry->address, dimmable, tunableWhite);
+			device = lightDevice;
+			provider = lightProvider;
+			deviceReady = lightDevice != nullptr && lightDevice->IsReady();
+		}
+		if (device == nullptr || provider == nullptr || !deviceReady) {
 			chip::Platform::Delete(device);
 			chip::Platform::Delete(provider);
 			return CHIP_ERROR_NO_MEMORY;
@@ -875,21 +1452,45 @@ CHIP_ERROR AddMappedLights()
 		}
 		sGroupsCommandHandlers[entry->address] = groupsHandler;
 
-		if (dimmable) {
-			emberAfLevelControlClusterServerInitCallback(
-				device->GetEndpointId());
+		if (thermostat) {
+			auto *thermostatHandler =
+				chip::Platform::New<PlejdThermostatCommandHandler>(
+					device->GetEndpointId(),
+					static_cast<PlejdThermostatProvider *>(provider));
+			if (thermostatHandler == nullptr) {
+				return CHIP_ERROR_NO_MEMORY;
+			}
+			err = thermostatHandler->Init();
+			if (err != CHIP_NO_ERROR) {
+				LOG_ERR("Could not register Thermostat handler for Plejd address %u: %" CHIP_ERROR_FORMAT,
+					entry->address, err.Format());
+				chip::Platform::Delete(thermostatHandler);
+				return err;
+			}
+			sThermostatCommandHandlers[entry->address] =
+				thermostatHandler;
+			sThermostatProviders[entry->address] =
+				static_cast<PlejdThermostatProvider *>(provider);
+			sThermostatProviders[entry->address]->SetReachable(false);
+			LOG_INF("Added thermostat Matter endpoint for %s (Plejd address %u)",
+				nodeLabel, entry->address);
+		} else {
+			if (dimmable) {
+				emberAfLevelControlClusterServerInitCallback(
+					device->GetEndpointId());
+			}
+			if (tunableWhite) {
+				emberAfColorControlClusterServerInitCallback(
+					device->GetEndpointId());
+			}
+			sProviders[entry->address] =
+				static_cast<PlejdOnOffProvider *>(provider);
+			sProviders[entry->address]->SetReachable(false);
+			LOG_INF("Added %s Matter light endpoint for %s (Plejd address %u)",
+				tunableWhite ? "tunable-white" :
+				dimmable ? "dimmable" : "on/off",
+				nodeLabel, entry->address);
 		}
-		if (tunableWhite) {
-			emberAfColorControlClusterServerInitCallback(
-				device->GetEndpointId());
-		}
-
-		sProviders[entry->address] = provider;
-		provider->SetReachable(false);
-		LOG_INF("Added %s Matter light endpoint for %s (Plejd address %u)",
-			tunableWhite ? "tunable-white" :
-			dimmable ? "dimmable" : "on/off",
-			nodeLabel, entry->address);
 	}
 
 	return CHIP_NO_ERROR;
@@ -935,7 +1536,7 @@ void MatterEventHandler(const chip::DeviceLayer::ChipDeviceEvent *event, intptr_
 
 CHIP_ERROR PostServerInit()
 {
-	CHIP_ERROR err = Nrf::BridgeManager::Instance().Init(AddMappedLights);
+	CHIP_ERROR err = Nrf::BridgeManager::Instance().Init(AddMappedDevices);
 	if (err != CHIP_NO_ERROR) {
 		LOG_ERR("Matter bridge initialization failed: %" CHIP_ERROR_FORMAT, err.Format());
 		return err;
@@ -1003,6 +1604,23 @@ extern "C" void plejd_matter_update_color_temperature(uint8_t address,
 {
 	(void)ScheduleUpdate(OutputUpdate{ address, false, 0, false, false,
 					   false, true, mireds });
+}
+
+extern "C" void plejd_matter_update_thermostat(
+	uint8_t address, int16_t local_temperature_centi,
+	bool local_temperature_known, int16_t heating_setpoint_centi,
+	uint8_t mode, bool heating_known, bool heating)
+{
+	OutputUpdate update{};
+	update.address = address;
+	update.updateThermostat = true;
+	update.localTemperatureCenti = local_temperature_centi;
+	update.localTemperatureKnown = local_temperature_known;
+	update.heatingSetpointCenti = heating_setpoint_centi;
+	update.thermostatMode = mode;
+	update.heatingKnown = heating_known;
+	update.heating = heating;
+	(void)ScheduleUpdate(update);
 }
 
 extern "C" void plejd_matter_set_reachable(bool reachable)

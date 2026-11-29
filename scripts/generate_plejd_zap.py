@@ -6,7 +6,12 @@ from pathlib import Path
 
 
 def generate_zap(
-    bridge_path, dimmable_light_path, tunable_white_light_path, output_path
+    bridge_path,
+    dimmable_light_path,
+    tunable_white_light_path,
+    thermostat_path,
+    temperature_sensor_path,
+    output_path,
 ):
     bridge = json.loads(bridge_path.read_text(encoding="utf-8"))
     dimmable_light = json.loads(
@@ -15,15 +20,19 @@ def generate_zap(
     tunable_white_light = json.loads(
         tunable_white_light_path.read_text(encoding="utf-8")
     )
+    thermostat = json.loads(thermostat_path.read_text(encoding="utf-8"))
+    temperature_sensor = json.loads(
+        temperature_sensor_path.read_text(encoding="utf-8")
+    )
     endpoint_types = bridge.get("endpointTypes")
     if not isinstance(endpoint_types, list):
         raise ValueError("Matter bridge ZAP file has no endpointTypes list")
     if any(
         endpoint_type.get("deviceTypeName")
-        in ("MA-dimmablelight", "MA-colortemperaturelight")
+        in ("MA-dimmablelight", "MA-colortemperaturelight", "MA-thermostat")
         for endpoint_type in endpoint_types
     ):
-        raise ValueError("Matter bridge ZAP already defines a Plejd light type")
+        raise ValueError("Matter bridge ZAP already defines a Plejd endpoint type")
 
     light_types = (
         (
@@ -55,6 +64,46 @@ def generate_zap(
         ) + 1
         endpoint_types.append(light_type)
 
+    thermostat_type = next(
+        (
+            endpoint_type
+            for endpoint_type in thermostat.get("endpointTypes", [])
+            if endpoint_type.get("deviceTypeName") == "MA-thermostat"
+        ),
+        None,
+    )
+    if thermostat_type is None:
+        raise ValueError("Matter thermostat ZAP has no MA-thermostat type")
+    thermostat_type = copy.deepcopy(thermostat_type)
+    temperature_sensor_type = next(
+        (
+            endpoint_type
+            for endpoint_type in temperature_sensor.get("endpointTypes", [])
+            if endpoint_type.get("deviceTypeName") == "MA-tempsensor"
+        ),
+        None,
+    )
+    if temperature_sensor_type is None:
+        raise ValueError("Matter temperature sensor ZAP has no sensor type")
+    temperature_measurement = next(
+        (
+            cluster
+            for cluster in temperature_sensor_type.get("clusters", [])
+            if cluster.get("name") == "Temperature Measurement"
+            and cluster.get("side") == "server"
+        ),
+        None,
+    )
+    if temperature_measurement is None:
+        raise ValueError(
+            "Matter temperature sensor ZAP has no server Temperature Measurement cluster"
+        )
+    thermostat_type["clusters"].append(copy.deepcopy(temperature_measurement))
+    thermostat_type["id"] = max(
+        endpoint_type["id"] for endpoint_type in endpoint_types
+    ) + 1
+    endpoint_types.append(thermostat_type)
+
     placeholder = next(
         (
             endpoint
@@ -66,7 +115,7 @@ def generate_zap(
     if placeholder is None or placeholder.get("endpointTypeName") != "MA-onofflight":
         raise ValueError("Matter bridge ZAP has no On/Off light placeholder endpoint")
 
-    placeholder["endpointTypeName"] = "MA-colortemperaturelight"
+    placeholder["endpointTypeName"] = "MA-thermostat"
     placeholder["endpointTypeIndex"] = len(endpoint_types) - 1
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
@@ -99,14 +148,19 @@ def generate_matter(
     bridge_path,
     dimmable_light_path,
     tunable_white_light_path,
+    thermostat_path,
+    temperature_sensor_path,
     output_path,
 ):
     bridge = bridge_path.read_text(encoding="utf-8")
     dimmable_light = dimmable_light_path.read_text(encoding="utf-8")
     tunable_white_light = tunable_white_light_path.read_text(encoding="utf-8")
+    thermostat = thermostat_path.read_text(encoding="utf-8")
+    temperature_sensor = temperature_sensor_path.read_text(encoding="utf-8")
     cluster_markers = (
         ("cluster LevelControl = 8", "server cluster LevelControl"),
         ("cluster ColorControl = 768", "server cluster ColorControl"),
+        ("cluster Thermostat = 513", "server cluster Thermostat"),
     )
 
     if any(
@@ -114,15 +168,20 @@ def generate_matter(
         for cluster_marker_pair in cluster_markers
         for marker in cluster_marker_pair
     ):
-        raise ValueError("Matter bridge IDL already defines a Plejd light cluster")
+        raise ValueError("Matter bridge IDL already defines a Plejd cluster")
 
     cluster_definitions = [
         extract_idl_block(dimmable_light, cluster_markers[0][0]),
         extract_idl_block(tunable_white_light, cluster_markers[1][0]),
+        extract_idl_block(thermostat, cluster_markers[2][0]),
     ]
     server_definitions = [
         extract_idl_block(dimmable_light, cluster_markers[0][1]),
         extract_idl_block(tunable_white_light, cluster_markers[1][1]),
+        extract_idl_block(thermostat, cluster_markers[2][1]),
+        extract_idl_block(
+            temperature_sensor, "server cluster TemperatureMeasurement"
+        ),
     ]
     first_endpoint = re.search(r"(?m)^[ \t]*endpoint\s+\d+\s*\{", bridge)
     if first_endpoint is None:
@@ -136,7 +195,7 @@ def generate_matter(
     original_endpoint_block = extract_idl_block(endpoints, "endpoint 2")
     endpoint_block, replacements = re.subn(
         r"(?m)^([ \t]*)device type ma_onofflight = 256, version 3;$",
-        r"\1device type ma_colortemperaturelight = 268, version 1;",
+        r"\1device type ma_thermostat = 769, version 4;",
         original_endpoint_block,
         count=1,
     )
@@ -169,22 +228,30 @@ def main():
     parser.add_argument("--bridge-zap", type=Path, required=True)
     parser.add_argument("--dimmable-light-zap", type=Path, required=True)
     parser.add_argument("--tunable-white-light-zap", type=Path, required=True)
+    parser.add_argument("--thermostat-zap", type=Path, required=True)
+    parser.add_argument("--temperature-sensor-zap", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--bridge-matter", type=Path, required=True)
     parser.add_argument("--dimmable-light-matter", type=Path, required=True)
     parser.add_argument("--tunable-white-light-matter", type=Path, required=True)
+    parser.add_argument("--thermostat-matter", type=Path, required=True)
+    parser.add_argument("--temperature-sensor-matter", type=Path, required=True)
     parser.add_argument("--output-matter", type=Path, required=True)
     args = parser.parse_args()
     generate_zap(
         args.bridge_zap,
         args.dimmable_light_zap,
         args.tunable_white_light_zap,
+        args.thermostat_zap,
+        args.temperature_sensor_zap,
         args.output,
     )
     generate_matter(
         args.bridge_matter,
         args.dimmable_light_matter,
         args.tunable_white_light_matter,
+        args.thermostat_matter,
+        args.temperature_sensor_matter,
         args.output_matter,
     )
 

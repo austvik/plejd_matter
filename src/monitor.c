@@ -14,6 +14,7 @@
 #include "monitor.h"
 #include "plejd.h"
 #include "plejd_color_temperature.h"
+#include "plejd_thermostat.h"
 
 LOG_MODULE_REGISTER(plejd_monitor, LOG_LEVEL_INF);
 
@@ -27,6 +28,10 @@ struct plejd_control_request {
 	bool on;
 	bool set_level;
 	bool set_color_temperature;
+	bool set_thermostat_setpoint;
+	bool set_thermostat_mode;
+	int16_t thermostat_setpoint_deci;
+	uint8_t thermostat_mode;
 };
 
 struct plejd_pending_control {
@@ -35,6 +40,10 @@ struct plejd_pending_control {
 	bool on;
 	bool set_level;
 	bool set_color_temperature;
+	bool set_thermostat_setpoint;
+	bool set_thermostat_mode;
+	int16_t thermostat_setpoint_deci;
+	uint8_t thermostat_mode;
 	bool valid;
 };
 
@@ -46,6 +55,10 @@ static bool lightlevel_state_known[256];
 static bool lightlevel_state_on[256];
 static bool lightlevel_dim_known[256];
 static uint16_t lightlevel_state_dim[256];
+static bool thermostat_state_known[256];
+static struct plejd_thermostat_state last_thermostat_state[256];
+static bool thermostat_error_known[256];
+static bool thermostat_error_state[256];
 
 struct tracked_button {
 	uint8_t address;
@@ -113,16 +126,32 @@ static bool take_pending_control_request(struct plejd_control_request *request)
 		request->set_level = pending->set_level;
 		request->set_color_temperature =
 			!pending->set_level && pending->set_color_temperature;
+		request->set_thermostat_setpoint =
+			!pending->set_level && !request->set_color_temperature &&
+			pending->set_thermostat_setpoint;
+		request->set_thermostat_mode =
+			!pending->set_level && !request->set_color_temperature &&
+			!request->set_thermostat_setpoint &&
+			pending->set_thermostat_mode;
 		request->level = pending->level;
 		request->color_temperature_mireds =
 			pending->color_temperature_mireds;
+		request->thermostat_setpoint_deci =
+			pending->thermostat_setpoint_deci;
+		request->thermostat_mode = pending->thermostat_mode;
 		if (request->set_level) {
 			pending->set_level = false;
 		} else if (request->set_color_temperature) {
 			pending->set_color_temperature = false;
+		} else if (request->set_thermostat_setpoint) {
+			pending->set_thermostat_setpoint = false;
+		} else if (request->set_thermostat_mode) {
+			pending->set_thermostat_mode = false;
 		}
 		pending->valid = pending->set_level ||
-				 pending->set_color_temperature;
+				 pending->set_color_temperature ||
+				 pending->set_thermostat_setpoint ||
+				 pending->set_thermostat_mode;
 		next_control_address = (uint8_t)(address + 1U);
 		found = true;
 		break;
@@ -186,6 +215,9 @@ static void report_output_state(uint8_t address, bool on, bool dim_available,
 	bool changed = !known || lightlevel_state_on[address] != on;
 	const struct plejd_device_map_entry *device =
 		find_device_by_address(address);
+	if (device != NULL && device->thermostat != 0U) {
+		return;
+	}
 	bool level_changed = dim_available &&
 		(!lightlevel_dim_known[address] ||
 		 lightlevel_state_dim[address] != dim);
@@ -207,6 +239,67 @@ static void report_output_state(uint8_t address, bool on, bool dim_available,
 	log_plejd_state(address, on, lightlevel_dim_known[address],
 			lightlevel_state_dim[address], source,
 			known ? "changed" : "initial");
+}
+
+static void report_thermostat_state(uint8_t address, uint8_t encoded_state,
+				    const uint8_t *payload,
+				    size_t payload_length,
+				    const char *source)
+{
+	const struct plejd_device_map_entry *device =
+		find_device_by_address(address);
+	if (device == NULL || device->thermostat == 0U) {
+		return;
+	}
+
+	struct plejd_thermostat_state state;
+	if (plejd_thermostat_decode_state(encoded_state, payload,
+					  payload_length, &state) != 0) {
+		LOG_WRN("Invalid Plejd thermostat state for address %u", address);
+		return;
+	}
+
+	bool changed = !thermostat_state_known[address] ||
+		last_thermostat_state[address].local_temperature_centi !=
+			state.local_temperature_centi ||
+		last_thermostat_state[address].heating_setpoint_centi !=
+			state.heating_setpoint_centi ||
+		last_thermostat_state[address].mode != state.mode ||
+		last_thermostat_state[address].error != state.error ||
+		(state.heating_known &&
+		 (!last_thermostat_state[address].heating_known ||
+		  last_thermostat_state[address].heating != state.heating));
+	if (!thermostat_error_known[address] ||
+	    thermostat_error_state[address] != state.error) {
+		LOG_INF("Plejd thermostat sensor status changed address=%u error=%u",
+			address, state.error);
+	}
+	thermostat_error_known[address] = true;
+	thermostat_error_state[address] = state.error;
+
+	if (!changed) {
+		return;
+	}
+	if (!state.heating_known && last_thermostat_state[address].heating_known) {
+		state.heating_known = true;
+		state.heating = last_thermostat_state[address].heating;
+	}
+
+	thermostat_state_known[address] = true;
+	last_thermostat_state[address] = state;
+	plejd_matter_update_thermostat(address,
+				       state.local_temperature_centi,
+				       !state.error,
+				       state.heating_setpoint_centi,
+				       state.mode,
+				       state.heating_known,
+				       state.heating);
+	LOG_INF("Plejd thermostat state source=%s room=\"%s\" device=\"%s\" "
+		"address=%u mode=%u local_temperature_centi=%d "
+		"heating_setpoint_centi=%d heating=%s",
+		source, device->room, device->name, address, state.mode,
+		state.local_temperature_centi, state.heating_setpoint_centi,
+		state.heating_known ? (state.heating ? "on" : "off") : "unknown");
 }
 
 static bool button_was_double_clicked(uint8_t address, uint8_t button)
@@ -265,6 +358,14 @@ static uint8_t lightlevel_notified(struct bt_conn *conn,
 	for (size_t offset = 0; offset < length;
 	     offset += PLEJD_LIGHTLEVEL_RECORD_SIZE) {
 		uint8_t address = bytes[offset];
+		const struct plejd_device_map_entry *device =
+			find_device_by_address(address);
+		if (device != NULL && device->thermostat != 0U) {
+			report_thermostat_state(address, bytes[offset + 1U],
+						&bytes[offset + 5U], 3U,
+						"lightlevel");
+			continue;
+		}
 		bool on = bytes[offset + 1U] != 0U;
 		uint16_t dim = (uint16_t)bytes[offset + 5U] |
 			       ((uint16_t)bytes[offset + 6U] << 8);
@@ -273,9 +374,6 @@ static uint8_t lightlevel_notified(struct bt_conn *conn,
 			       (lightlevel_state_on[address] != on ||
 				!lightlevel_dim_known[address] ||
 				lightlevel_state_dim[address] != dim);
-		const struct plejd_device_map_entry *device =
-			find_device_by_address(address);
-
 		if (known && !changed) {
 			continue;
 		}
@@ -350,6 +448,24 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 	LOG_INF("Plejd color temperature changed source=lastdata room=\"%s\" "
 		"device=\"%s\" address=%u color_temp_mireds=%u",
 		device->room, device->name, address, mireds);
+}
+
+static void report_thermostat_lastdata(uint8_t address,
+				       const uint8_t *decoded,
+				       uint16_t command, uint16_t length)
+{
+	if (command != PLEJD_CMD_OUTPUT_STATE_AND_LEVEL || length < 8U) {
+		return;
+	}
+
+	uint8_t payload[3] = { decoded[6], decoded[7], 0U };
+	size_t payload_length = 2U;
+	if (length >= 9U) {
+		payload[2] = decoded[8];
+		payload_length = 3U;
+	}
+	report_thermostat_state(address, decoded[5], payload,
+				payload_length, "lastdata");
 }
 
 static uint8_t lastdata_notified(struct bt_conn *conn,
@@ -449,6 +565,20 @@ static uint8_t lastdata_notified(struct bt_conn *conn,
 		}
 
 		uint8_t address = decoded[0];
+		if (address == 0U) {
+			for (size_t i = 0; i < plejd_device_map_count(); i++) {
+				const struct plejd_device_map_entry *device =
+					plejd_device_map_at(i);
+				if (device != NULL && device->thermostat != 0U) {
+					report_thermostat_lastdata(device->address,
+								   decoded, command,
+								   length);
+				}
+			}
+		} else {
+			report_thermostat_lastdata(address, decoded, command,
+						   length);
+		}
 		bool on = decoded[5] != 0U;
 		bool dim_available =
 			command != PLEJD_CMD_GROUP_OUTPUT_STATE && length >= 8U;
@@ -674,6 +804,15 @@ static void control_write_complete(struct bt_conn *conn, uint8_t err,
 			active_control_request.color_temperature_mireds,
 			plejd_mireds_to_kelvin(
 				active_control_request.color_temperature_mireds));
+	} else if (active_control_request.set_thermostat_setpoint) {
+		LOG_INF("Plejd thermostat setpoint write completed: address %u "
+			"setpoint_deci=%d",
+			active_control_request.address,
+			active_control_request.thermostat_setpoint_deci);
+	} else if (active_control_request.set_thermostat_mode) {
+		LOG_INF("Plejd thermostat mode write completed: address %u mode=%u",
+			active_control_request.address,
+			active_control_request.thermostat_mode);
 	} else {
 		LOG_INF("Plejd output control write completed: address %u on %u "
 			"level %u (set_level %u)",
@@ -721,6 +860,27 @@ static void process_control_write(struct k_work *work)
 		control_write_payload[9] =
 			(uint8_t)kelvin;
 		length = 10U;
+	} else if (request.set_thermostat_setpoint ||
+		   request.set_thermostat_mode) {
+		uint16_t command = request.set_thermostat_setpoint ?
+			PLEJD_CMD_THERMOSTAT_SETPOINT :
+			PLEJD_CMD_THERMOSTAT_MODE;
+
+		control_write_payload[0] = request.address;
+		control_write_payload[1] = 0x01U;
+		control_write_payload[2] = PLEJD_CMD_TYPE_WRITE;
+		control_write_payload[3] = (uint8_t)(command >> 8);
+		control_write_payload[4] = (uint8_t)command;
+		if (request.set_thermostat_setpoint) {
+			uint16_t setpoint =
+				(uint16_t)request.thermostat_setpoint_deci;
+			control_write_payload[5] = (uint8_t)setpoint;
+			control_write_payload[6] = (uint8_t)(setpoint >> 8);
+			length = 7U;
+		} else {
+			control_write_payload[5] = request.thermostat_mode;
+			length = 6U;
+		}
 	} else {
 		control_write_payload[0] = request.address;
 		control_write_payload[1] = 0x01;
@@ -825,6 +985,71 @@ int plejd_monitor_write_color_temperature(uint8_t address, uint16_t mireds)
 	pending->valid = true;
 	pending->color_temperature_mireds = mireds;
 	pending->set_color_temperature = true;
+	k_mutex_unlock(&pending_control_mutex);
+
+	(void)k_work_submit(&control_write_work);
+	return 0;
+}
+
+int plejd_monitor_write_thermostat_setpoint(uint8_t address,
+					    int16_t setpoint_centi)
+{
+	const struct plejd_device_map_entry *device =
+		find_device_by_address(address);
+
+	if (device == NULL) {
+		return -ENOENT;
+	}
+	if (device->thermostat == 0U) {
+		return -ENOTSUP;
+	}
+	if (setpoint_centi < device->min_heat_setpoint_centi ||
+	    setpoint_centi > device->max_heat_setpoint_centi) {
+		return -EINVAL;
+	}
+	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
+		return -ENOTCONN;
+	}
+
+	int16_t setpoint_deci = setpoint_centi >= 0 ?
+		(int16_t)((setpoint_centi + 5) / 10) :
+		(int16_t)((setpoint_centi - 5) / 10);
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	struct plejd_pending_control *pending =
+		&pending_control_requests[address];
+	pending->valid = true;
+	pending->thermostat_setpoint_deci = setpoint_deci;
+	pending->set_thermostat_setpoint = true;
+	k_mutex_unlock(&pending_control_mutex);
+
+	(void)k_work_submit(&control_write_work);
+	return 0;
+}
+
+int plejd_monitor_write_thermostat_mode(uint8_t address, uint8_t mode)
+{
+	const struct plejd_device_map_entry *device =
+		find_device_by_address(address);
+
+	if (device == NULL) {
+		return -ENOENT;
+	}
+	if (device->thermostat == 0U) {
+		return -ENOTSUP;
+	}
+	if (mode != 0U && mode != 7U) {
+		return -EINVAL;
+	}
+	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
+		return -ENOTCONN;
+	}
+
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	struct plejd_pending_control *pending =
+		&pending_control_requests[address];
+	pending->valid = true;
+	pending->thermostat_mode = mode;
+	pending->set_thermostat_mode = true;
 	k_mutex_unlock(&pending_control_mutex);
 
 	(void)k_work_submit(&control_write_work);

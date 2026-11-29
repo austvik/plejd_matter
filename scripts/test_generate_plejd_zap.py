@@ -13,6 +13,8 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             bridge_path = temp_path / "bridge.zap"
             dimmable_path = temp_path / "dimmable.zap"
             tunable_white_path = temp_path / "tunable_white.zap"
+            thermostat_path = temp_path / "thermostat.zap"
+            temperature_sensor_path = temp_path / "temperature_sensor.zap"
             output_path = temp_path / "generated" / "bridge.zap"
             bridge_path.write_text(
                 '{"endpointTypes": ['
@@ -40,9 +42,27 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 '"clusters": [{"name": "Color Control"}]}]}',
                 encoding="utf-8",
             )
+            thermostat_path.write_text(
+                '{"endpointTypes": ['
+                '{"id": 1, "deviceTypeName": "MA-thermostat", '
+                '"clusters": [{"name": "Thermostat"}]}]}',
+                encoding="utf-8",
+            )
+            temperature_sensor_path.write_text(
+                '{"endpointTypes": ['
+                '{"id": 1, "deviceTypeName": "MA-tempsensor", '
+                '"clusters": [{"name": "Temperature Measurement", '
+                '"side": "server"}]}]}',
+                encoding="utf-8",
+            )
 
             generate_zap(
-                bridge_path, dimmable_path, tunable_white_path, output_path
+                bridge_path,
+                dimmable_path,
+                tunable_white_path,
+                thermostat_path,
+                temperature_sensor_path,
+                output_path,
             )
 
             result = json.loads(output_path.read_text(encoding="utf-8"))
@@ -51,19 +71,19 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 for endpoint in result["endpoints"]
                 if endpoint["endpointId"] == 2
             )
-            self.assertEqual(
-                placeholder["endpointTypeName"], "MA-colortemperaturelight"
-            )
+            self.assertEqual(placeholder["endpointTypeName"], "MA-thermostat")
             self.assertEqual(
                 result["endpointTypes"][3]["clusters"][0]["name"],
                 "Level Control",
             )
+            self.assertEqual(placeholder["endpointTypeIndex"], 5)
             self.assertEqual(
-                placeholder["endpointTypeIndex"], 4
+                result["endpointTypes"][5]["clusters"][0]["name"],
+                "Thermostat",
             )
             self.assertEqual(
-                result["endpointTypes"][4]["clusters"][0]["name"],
-                "Color Control",
+                result["endpointTypes"][5]["clusters"][1]["name"],
+                "Temperature Measurement",
             )
 
     def test_adds_light_clusters_and_server_definitions(self):
@@ -72,6 +92,8 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             bridge_path = temp_path / "bridge.matter"
             dimmable_path = temp_path / "dimmable.matter"
             tunable_white_path = temp_path / "tunable_white.matter"
+            thermostat_path = temp_path / "thermostat.matter"
+            temperature_sensor_path = temp_path / "temperature_sensor.matter"
             output_path = temp_path / "generated" / "bridge.matter"
             bridge_path.write_text(
                 "cluster OnOff = 6 {\n  command On(): DefaultSuccess = 1;\n}\n"
@@ -104,9 +126,30 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
+            thermostat_path.write_text(
+                "cluster Thermostat = 513 {\n"
+                "  revision 9;\n"
+                "  command SetpointRaiseLower(): DefaultSuccess = 0;\n"
+                "}\n"
+                "server cluster Thermostat {\n"
+                "  handle command SetpointRaiseLower;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            temperature_sensor_path.write_text(
+                "server cluster TemperatureMeasurement {\n"
+                "  callback attribute measuredValue;\n"
+                "}\n",
+                encoding="utf-8",
+            )
 
             generate_matter(
-                bridge_path, dimmable_path, tunable_white_path, output_path
+                bridge_path,
+                dimmable_path,
+                tunable_white_path,
+                thermostat_path,
+                temperature_sensor_path,
+                output_path,
             )
 
             result = output_path.read_text(encoding="utf-8")
@@ -115,8 +158,18 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             self.assertIn("server cluster LevelControl", result)
             self.assertIn("cluster ColorControl = 768", result)
             self.assertIn("server cluster ColorControl", result)
+            self.assertIn("cluster Thermostat = 513", result)
+            self.assertIn("server cluster Thermostat", result)
+            self.assertIn(
+                "server cluster TemperatureMeasurement",
+                result,
+            )
             self.assertEqual(result.count("server cluster LevelControl"), 1)
             self.assertEqual(result.count("server cluster ColorControl"), 1)
+            self.assertEqual(result.count("server cluster Thermostat"), 1)
+            self.assertEqual(
+                result.count("server cluster TemperatureMeasurement"), 1
+            )
             self.assertLess(
                 result.index("cluster LevelControl = 8"),
                 result.index("endpoint 2"),
@@ -133,8 +186,16 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 result.index("server cluster ColorControl"),
                 result.index("endpoint 2"),
             )
+            self.assertGreater(
+                result.index("server cluster Thermostat"),
+                result.index("endpoint 2"),
+            )
+            self.assertGreater(
+                result.index("server cluster TemperatureMeasurement"),
+                result.index("endpoint 2"),
+            )
             self.assertIn(
-                "device type ma_colortemperaturelight = 268, version 1;",
+                "device type ma_thermostat = 769, version 4;",
                 result,
             )
 
@@ -144,6 +205,8 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             bridge_path = temp_path / "bridge.matter"
             dimmable_path = temp_path / "dimmable.matter"
             tunable_white_path = temp_path / "tunable_white.matter"
+            thermostat_path = temp_path / "thermostat.matter"
+            temperature_sensor_path = temp_path / "temperature_sensor.matter"
             bridge_path.write_text(
                 "cluster LevelControl = 8 {}\n", encoding="utf-8"
             )
@@ -157,12 +220,23 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 "server cluster ColorControl {}\n",
                 encoding="utf-8",
             )
+            thermostat_path.write_text(
+                "cluster Thermostat = 513 {}\n"
+                "server cluster Thermostat {}\n",
+                encoding="utf-8",
+            )
+            temperature_sensor_path.write_text(
+                "server cluster TemperatureMeasurement {}\n",
+                encoding="utf-8",
+            )
 
             with self.assertRaisesRegex(ValueError, "already defines"):
                 generate_matter(
                     bridge_path,
                     dimmable_path,
                     tunable_white_path,
+                    thermostat_path,
+                    temperature_sensor_path,
                     temp_path / "output.matter",
                 )
 
