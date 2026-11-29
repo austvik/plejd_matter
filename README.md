@@ -28,9 +28,11 @@ marked as a double-click heuristic. Matter now creates a bridged On/Off light
 endpoint for every mapped output, reports state changes and Plejd connection
 reachability, and supports Wi-Fi commissioning through the nRF7002. The Matter
 endpoints are read-only: the firmware does not send light control commands.
-Matter commissioning and live reporting still need hardware verification;
-thermostats, write support, and mapping button sources to configured actions
-remain future work. Unrelated BLE advertisers are ignored.
+Matter commissioning and live state reporting have been verified on hardware
+with `chip-tool` and Apple Home. Apple Home discovered 34 bridged accessories,
+and a physical Plejd switch update was reflected in the app. Thermostats, write
+support, and mapping button sources to configured actions remain future work.
+Unrelated BLE advertisers are ignored.
 
 ## Firmware modules
 
@@ -101,10 +103,10 @@ long discriminator. These values belong to that device's current firmware
 onboarding data; do not assume they are the same across devices or builds.
 
 **Safety note:** Plejd lights have been observed toggling during earlier
-commissioning experiments. Matter commissioning and reads have since succeeded,
-but avoid recommissioning or resetting a working gateway until the light-toggle
-behavior is understood. The gateway used for the successful read below is
-already commissioned.
+commissioning experiments. Initial commissioning and Apple Home multi-admin
+setup have since succeeded, with live state reporting verified. The cause of
+the earlier toggling is unknown; avoid factory-resetting or repeating
+commissioning unnecessarily.
 
 When it is safe to commission, use the gateway's current Matter setup PIN and
 discriminator from its onboarding payload. Replace the example values below
@@ -114,6 +116,11 @@ with the gateway's actual values and your Wi-Fi credentials:
 chip-tool pairing ble-wifi 1234 "YOUR_WIFI_SSID" "YOUR_WIFI_PASSWORD" \
   YOUR_SETUP_PIN YOUR_DISCRIMINATOR
 ```
+
+When adding this development device to Apple Home, it may be marked
+**Uncertified** because the firmware uses Nordic's development Matter
+credentials. For this trusted test DK, choose **Add Anyway** to continue. This
+does not make the device certified; do not use these credentials for production.
 
 `1234` is the Matter node ID assigned to the gateway during commissioning;
 choose a different unused ID if needed. After commissioning, you do not need
@@ -133,6 +140,22 @@ can change if the mapped devices or endpoint configuration changes, so use the
 parts list rather than assuming an ID. These are read commands. The bridged
 lights are read-only; do not use `chip-tool onoff on` or `chip-tool onoff off`
 to control Plejd outputs.
+
+### Apple Home multi-admin test
+
+To add an already-commissioned gateway to Apple Home without removing its
+`chip-tool` fabric, open a basic commissioning window from `chip-tool`:
+
+```sh
+chip-tool pairing open-commissioning-window 1234 0 300 1000 3840
+```
+
+The window remains open for five minutes and uses the original setup QR code.
+Scan it in Apple Home while the window is open. The development firmware may be
+marked **Uncertified** because it uses Nordic development Matter credentials;
+for a trusted test DK, choose **Add Anyway**. Apple Home discovered 34
+accessories in the verified test, and changing a physical Plejd switch updated
+the corresponding state in Apple Home. Matter write control is not implemented.
 
 ## References
 
