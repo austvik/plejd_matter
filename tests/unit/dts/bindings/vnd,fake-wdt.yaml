@@ -1,0 +1,5 @@
+description: Placeholder watchdog device used by the unit tests.
+
+compatible: "vnd,fake-wdt"
+
+include: base.yaml

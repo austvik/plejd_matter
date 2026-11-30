@@ -1,0 +1,10 @@
+/ {
+	aliases {
+		watchdog0 = &fake_wdt;
+	};
+
+	fake_wdt: fake-wdt {
+		compatible = "vnd,fake-wdt";
+		status = "okay";
+	};
+};

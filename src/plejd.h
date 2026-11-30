@@ -8,7 +8,6 @@
 
 #define PLEJD_ADVERTISED_NAME "P mesh"
 #define PLEJD_LIGHTLEVEL_RECORD_SIZE 10
-#define PLEJD_CRYPTO_KEY_SIZE 16
 #define PLEJD_LASTDATA_MAX_LEN 64
 #define PLEJD_STATE_POLL_INTERVAL_MS 5000
 #define PLEJD_CMD_EVENT_PREPARE 0x0015
@@ -35,7 +34,3 @@ extern struct bt_uuid_128 plejd_lastdata_uuid;
 extern struct bt_uuid_128 plejd_auth_uuid;
 extern struct bt_uuid_128 plejd_ping_uuid;
 extern struct bt_uuid_16 plejd_ccc_uuid;
-
-int plejd_crypto_init(void);
-int plejd_crypt_lastdata(const bt_addr_le_t *addr, const uint8_t *input,
-			 size_t length, uint8_t *output);

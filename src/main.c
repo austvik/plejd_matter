@@ -5,6 +5,7 @@
 
 #include "matter_bridge.h"
 #include "plejd.h"
+#include "plejd_crypto.h"
 #include "watchdog.h"
 
 LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
