@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.20.0)
+
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(plejd_unit_tests)
+
+set(PLEJD_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+
+# Fixtures provide the generated device_map_data.h with synthetic data.
+target_include_directories(app PRIVATE ${PLEJD_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/fixtures)
+
+target_sources(app PRIVATE
+	src/color_temperature_test.cpp
+	src/device_map_test.cpp
+	src/thermostat_test.cpp
+	${PLEJD_SRC}/device_map.c
+	${PLEJD_SRC}/plejd_thermostat.c
+)
