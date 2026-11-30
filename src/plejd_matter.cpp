@@ -26,6 +26,7 @@
 #include "device_map.h"
 #include "discovery.h"
 #include "monitor.h"
+#include "plejd_bridge.h"
 #include "watchdog.h"
 #include "matter_bridged_device.h"
 
@@ -312,6 +313,26 @@ constexpr size_t kSceneIndexCount = 256;
 constexpr uint32_t kScenePulseDurationMs = 1000;
 
 void ScenePulseResetHandler(struct k_work *work);
+
+CHIP_ERROR MapMonitorError(int error)
+{
+	switch (plejd_bridge_map_monitor_error(error)) {
+	case PLEJD_BRIDGE_OK:
+		return CHIP_NO_ERROR;
+	case PLEJD_BRIDGE_ERR_INCORRECT_STATE:
+		return CHIP_ERROR_INCORRECT_STATE;
+	case PLEJD_BRIDGE_ERR_UNSUPPORTED:
+		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+	case PLEJD_BRIDGE_ERR_NOT_FOUND:
+		return CHIP_ERROR_NOT_FOUND;
+	case PLEJD_BRIDGE_ERR_NO_MEMORY:
+		return CHIP_ERROR_NO_MEMORY;
+	case PLEJD_BRIDGE_ERR_INVALID_ARGUMENT:
+		return CHIP_ERROR_INVALID_ARGUMENT;
+	default:
+		return CHIP_ERROR_INTERNAL;
+	}
+}
 
 class PlejdGroupsCommandHandler final : public chip::app::CommandHandlerInterface {
 public:
@@ -857,8 +878,7 @@ public:
 				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 			}
 			const uint8_t matterLevel = *buffer;
-			const uint8_t plejdLevel = static_cast<uint8_t>(
-				(static_cast<uint16_t>(matterLevel) * 255U) / 254U);
+			const uint8_t plejdLevel = plejd_bridge_matter_level_to_plejd(matterLevel);
 			LOG_INF("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
 				mAddress, mOnOff, matterLevel, plejdLevel);
 			return MapMonitorError(plejd_monitor_write_output(
@@ -918,24 +938,6 @@ public:
 	}
 
 private:
-	static CHIP_ERROR MapMonitorError(int error)
-	{
-		switch (error) {
-		case 0:
-			return CHIP_NO_ERROR;
-		case -ENOTCONN:
-			return CHIP_ERROR_INCORRECT_STATE;
-		case -ENOTSUP:
-			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-		case -ENOENT:
-			return CHIP_ERROR_NOT_FOUND;
-		case -ENOBUFS:
-			return CHIP_ERROR_NO_MEMORY;
-		default:
-			return CHIP_ERROR_INTERNAL;
-		}
-	}
-
 	uint8_t mAddress;
 	bool mDimmable;
 	bool mTunableWhite;
@@ -1022,20 +1024,6 @@ public:
 	}
 
 private:
-	static CHIP_ERROR MapMonitorError(int error)
-	{
-		switch (error) {
-		case -ENOTCONN:
-			return CHIP_ERROR_INCORRECT_STATE;
-		case -ENOENT:
-			return CHIP_ERROR_NOT_FOUND;
-		case -ENOBUFS:
-			return CHIP_ERROR_NO_MEMORY;
-		default:
-			return CHIP_ERROR_INTERNAL;
-		}
-	}
-
 	uint8_t mSceneIndex;
 	bool mOnOff{ false };
 	bool mReachable{ true };
@@ -1273,10 +1261,8 @@ public:
 		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
 		  mAddress(address), mMinSetpointCenti(minSetpointCenti),
 		  mMaxSetpointCenti(maxSetpointCenti),
-		  mHeatingSetpointCenti(minSetpointCenti > 2000 ?
-						minSetpointCenti :
-						maxSetpointCenti < 2000 ?
-						maxSetpointCenti : 2000)
+		  mHeatingSetpointCenti(plejd_bridge_initial_setpoint(
+			  minSetpointCenti, maxSetpointCenti))
 	{
 	}
 
@@ -1302,15 +1288,11 @@ public:
 		}
 		if (clusterId == Thermostat::Id &&
 		    attributeId == Thermostat::Attributes::SystemMode::Id) {
-			const auto mode =
-				static_cast<Thermostat::SystemModeEnum>(*buffer);
-			if (mode == Thermostat::SystemModeEnum::kOff) {
-				return SetPlejdMode(0);
+			const int plejdMode = plejd_bridge_matter_mode_to_plejd(*buffer);
+			if (plejdMode < 0) {
+				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 			}
-			if (mode == Thermostat::SystemModeEnum::kHeat) {
-				return SetPlejdMode(7);
-			}
-			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+			return SetPlejdMode(static_cast<uint8_t>(plejdMode));
 		}
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 	}
@@ -1340,9 +1322,8 @@ public:
 				&mHeatingSetpointCenti, sizeof(mHeatingSetpointCenti));
 		}
 
-		const auto systemMode = plejdMode == 0U ?
-			Thermostat::SystemModeEnum::kOff :
-			Thermostat::SystemModeEnum::kHeat;
+		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
+			plejd_bridge_plejd_mode_to_matter(plejdMode));
 		if (mSystemMode != systemMode) {
 			mSystemMode = systemMode;
 			NotifyUpdateState(Thermostat::Id,
@@ -1378,15 +1359,10 @@ public:
 
 	chip::Protocols::InteractionModel::Status AdjustSetpoint(int8_t amount)
 	{
-		int32_t setpoint = static_cast<int32_t>(mHeatingSetpointCenti) +
-				   static_cast<int32_t>(amount) * 10;
-		if (setpoint < mMinSetpointCenti) {
-			setpoint = mMinSetpointCenti;
-		}
-		if (setpoint > mMaxSetpointCenti) {
-			setpoint = mMaxSetpointCenti;
-		}
-		return SetHeatingSetpoint(static_cast<int16_t>(setpoint)) ==
+		const int16_t setpoint = plejd_bridge_adjust_setpoint(
+			mHeatingSetpointCenti, amount, mMinSetpointCenti,
+			mMaxSetpointCenti);
+		return SetHeatingSetpoint(setpoint) ==
 			       CHIP_NO_ERROR ?
 			chip::Protocols::InteractionModel::Status::Success :
 			chip::Protocols::InteractionModel::Status::Failure;
@@ -1395,8 +1371,8 @@ public:
 private:
 	CHIP_ERROR SetHeatingSetpoint(int16_t setpointCenti)
 	{
-		if (setpointCenti < mMinSetpointCenti ||
-		    setpointCenti > mMaxSetpointCenti) {
+		if (!plejd_bridge_setpoint_in_range(setpointCenti, mMinSetpointCenti,
+						    mMaxSetpointCenti)) {
 			return CHIP_ERROR_INVALID_ARGUMENT;
 		}
 		const int error = plejd_monitor_write_thermostat_setpoint(
@@ -1420,9 +1396,8 @@ private:
 		if (error != 0) {
 			return MapMonitorError(error);
 		}
-		const auto systemMode = mode == 0U ?
-			Thermostat::SystemModeEnum::kOff :
-			Thermostat::SystemModeEnum::kHeat;
+		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
+			plejd_bridge_plejd_mode_to_matter(mode));
 		if (mSystemMode != systemMode) {
 			mSystemMode = systemMode;
 			NotifyUpdateState(Thermostat::Id,
@@ -1430,26 +1405,6 @@ private:
 					  &mSystemMode, sizeof(mSystemMode));
 		}
 		return CHIP_NO_ERROR;
-	}
-
-	static CHIP_ERROR MapMonitorError(int error)
-	{
-		switch (error) {
-		case 0:
-			return CHIP_NO_ERROR;
-		case -ENOTCONN:
-			return CHIP_ERROR_INCORRECT_STATE;
-		case -ENOTSUP:
-			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-		case -ENOENT:
-			return CHIP_ERROR_NOT_FOUND;
-		case -ENOBUFS:
-			return CHIP_ERROR_NO_MEMORY;
-		case -EINVAL:
-			return CHIP_ERROR_INVALID_ARGUMENT;
-		default:
-			return CHIP_ERROR_INTERNAL;
-		}
 	}
 
 	uint8_t mAddress;
@@ -1611,10 +1566,8 @@ CHIP_ERROR AddMappedDevices()
 	LOG_INF("Preparing %u Plejd outputs and %u scenes",
 		static_cast<unsigned int>(deviceCount),
 		static_cast<unsigned int>(sceneCount));
-	if (deviceCount == 0 ||
-	    deviceCount > Nrf::BridgeManager::kMaxBridgedDevices ||
-	    sceneCount >
-		    Nrf::BridgeManager::kMaxBridgedDevices - deviceCount) {
+	if (!plejd_bridge_counts_fit(deviceCount, sceneCount,
+				     Nrf::BridgeManager::kMaxBridgedDevices)) {
 		LOG_ERR("Mapped Plejd endpoint count exceeds the bridge limit");
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	}
@@ -1623,33 +1576,19 @@ CHIP_ERROR AddMappedDevices()
 	uint16_t lastEndpointId = 2;
 	for (size_t i = 0; i < deviceCount; ++i) {
 		const auto *entry = plejd_device_map_at(i);
-		if (entry == nullptr || entry->address == 0U || entry->name == nullptr ||
-		    entry->name[0] == '\0' ||
-		    entry->endpoint_id <= lastEndpointId ||
-		    sProviders[entry->address] != nullptr ||
-		    sThermostatProviders[entry->address] != nullptr) {
-			LOG_ERR("Invalid or duplicate Plejd output address at map index %u",
+		if (plejd_bridge_validate_device(
+			    entry, lastEndpointId,
+			    entry != nullptr &&
+				    (sProviders[entry->address] != nullptr ||
+				     sThermostatProviders[entry->address] != nullptr)) !=
+		    PLEJD_BRIDGE_OK) {
+			LOG_ERR("Invalid Plejd output mapping at map index %u",
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;
 		}
 		const bool dimmable = entry->dimmable != 0U;
 		const bool tunableWhite = entry->tunable_white != 0U;
 		const bool thermostat = entry->thermostat != 0U;
-		if (thermostat &&
-		    (dimmable || tunableWhite ||
-		     entry->min_heat_setpoint_centi >=
-			     entry->max_heat_setpoint_centi)) {
-			LOG_ERR("Invalid or ambiguous Plejd thermostat mapping for address %u",
-				entry->address);
-			return CHIP_ERROR_INVALID_ARGUMENT;
-		}
-		if (tunableWhite &&
-		    (!dimmable || entry->color_temp_min_mireds == 0U ||
-		     entry->color_temp_min_mireds >= entry->color_temp_max_mireds)) {
-			LOG_ERR("Invalid Plejd color temperature range for address %u",
-				entry->address);
-			return CHIP_ERROR_INVALID_ARGUMENT;
-		}
 
 		char uniqueId[Nrf::MatterBridgedDevice::kUniqueIDSize]{};
 		char nodeLabel[Nrf::MatterBridgedDevice::kNodeLabelSize]{};
@@ -1763,11 +1702,11 @@ CHIP_ERROR AddMappedDevices()
 
 	for (size_t i = 0; i < sceneCount; ++i) {
 		const auto *scene = plejd_scene_map_at(i);
-		if (scene == nullptr || scene->id == nullptr ||
-		    scene->id[0] == '\0' || scene->name == nullptr ||
-		    scene->name[0] == '\0' ||
-		    scene->endpoint_id <= lastEndpointId ||
-		    sSceneProviders[scene->index] != nullptr) {
+		if (plejd_bridge_validate_scene(
+			    scene, lastEndpointId,
+			    scene != nullptr &&
+				    sSceneProviders[scene->index] != nullptr) !=
+		    PLEJD_BRIDGE_OK) {
 			LOG_ERR("Invalid or duplicate Plejd scene mapping at index %u",
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;

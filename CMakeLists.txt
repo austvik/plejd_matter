@@ -144,6 +144,7 @@ target_sources(app PRIVATE
 	src/device_map.c
 	src/discovery.c
 	src/main.c
+	src/plejd_bridge.c
 	src/plejd_matter.cpp
 	src/plejd_thermostat.c
 	src/monitor.c

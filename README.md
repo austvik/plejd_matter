@@ -90,7 +90,9 @@ device and room mapping. `plejd_state.c` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
 `monitor.c` handles polling, subscriptions, and queued encrypted light and
 thermostat controls;
-`plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
+`plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
+`plejd_bridge.c` holds its Matter-independent decisions (error mapping, level
+and mode conversion, setpoint limits and mapping validation).
 `watchdog.c` runs a hardware-backed task watchdog (30 s timeout) that resets
 the SoC if the system work queue or the Matter thread stops responding.
 `main.c` initializes the crypto module and starts the Matter event loop. The
@@ -101,7 +103,8 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: `plejd_matter.cpp` is not covered yet.
+- Add more firmware unit tests: the Matter cluster glue in `plejd_matter.cpp`
+  needs the Matter stack and is not unit tested.
 - Add fuzz testing of the parsers that handle untrusted input, such as
   `plejd_state_handle_lightlevel`, `plejd_state_handle_lastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on
@@ -187,7 +190,7 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 ```
 
 Only sources compiled into the test app are listed, so files that have no
-tests yet (`plejd_matter.cpp`, `main.c`, ...) do not show up as 0 %.
+tests (`plejd_matter.cpp`, `main.c`) do not show up as 0 %.
 
 ## Testing with chip-tool
 

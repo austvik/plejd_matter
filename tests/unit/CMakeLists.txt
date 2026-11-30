@@ -14,6 +14,7 @@ target_sources(app PRIVATE
 	src/device_map_test.cpp
 	src/discovery_test.cpp
 	src/discovery_access.c
+	src/plejd_bridge_test.cpp
 	src/plejd_crypto_test.cpp
 	src/plejd_crypto_access.c
 	src/monitor_test.cpp
@@ -25,6 +26,7 @@ target_sources(app PRIVATE
 	src/thermostat_test.cpp
 	${PLEJD_SRC}/auth.c
 	${PLEJD_SRC}/device_map.c
+	${PLEJD_SRC}/plejd_bridge.c
 	${PLEJD_SRC}/plejd_thermostat.c
 	${PLEJD_SRC}/plejd_uuids.c
 )
