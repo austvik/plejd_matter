@@ -145,6 +145,7 @@ target_sources(app PRIVATE
 	src/discovery.c
 	src/main.c
 	src/plejd_bridge.c
+	src/plejd_matter_endpoints.cpp
 	src/plejd_matter.cpp
 	src/plejd_thermostat.c
 	src/monitor.c

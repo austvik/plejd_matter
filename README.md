@@ -92,7 +92,10 @@ notifications, tracks per-device state and forwards changes to Matter.
 thermostat controls;
 `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
 `plejd_bridge.c` holds its Matter-independent decisions (error mapping, level
-and mode conversion, setpoint limits and mapping validation).
+and mode conversion, setpoint limits and mapping validation). The Matter
+device classes live in `plejd_light_device.h`, `plejd_scene_device.h` and
+`plejd_thermostat_device.h`, and their endpoint definitions in
+`plejd_matter_endpoints.h/.cpp`.
 `watchdog.c` runs a hardware-backed task watchdog (30 s timeout) that resets
 the SoC if the system work queue or the Matter thread stops responding.
 `main.c` initializes the crypto module and starts the Matter event loop. The
@@ -103,8 +106,9 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: the Matter cluster glue in `plejd_matter.cpp`
-  needs the Matter stack and is not unit tested.
+- Add more firmware unit tests: the providers, command handlers and startup
+  glue left in `plejd_matter.cpp` need the Matter stack and are not unit
+  tested.
 - Add fuzz testing of the parsers that handle untrusted input, such as
   `plejd_state_handle_lightlevel`, `plejd_state_handle_lastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on
@@ -191,6 +195,12 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 
 Only sources compiled into the test app are listed, so files that have no
 tests (`plejd_matter.cpp`, `main.c`) do not show up as 0 %.
+
+The Matter device classes are tested against stubs in `tests/unit/stubs/`
+(the bridged device base class, `CHIP_ERROR`, `BitMask`, the cluster enum
+aggregate and the endpoint types), because the real Matter headers need a full
+C++ standard library that the `native_sim` test build does not have. The
+cluster and attribute IDs and the cluster enums are the real Matter headers.
 
 ## Testing with chip-tool
 
