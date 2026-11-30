@@ -60,7 +60,7 @@ public:
 	int WriteThermostatSetpoint(uint8_t address, int16_t setpoint_centi);
 	int WriteThermostatMode(uint8_t address, uint8_t mode);
 	int ActivateScene(uint8_t scene_index);
-	void Connected(struct bt_conn *conn, const struct plejd_gatt_handles *handles);
+	void Connected(struct bt_conn *conn, const Plejd::GattHandles *handles);
 	void Disconnected(struct bt_conn *conn, uint8_t reason);
 	int Init();
 
@@ -135,7 +135,7 @@ private:
 
 	static Monitor instance;
 	struct bt_conn *plejd_conn{};
-	struct plejd_gatt_handles gatt_handles{};
+	Plejd::GattHandles gatt_handles{};
 	bool monitor_active{};
 	struct k_work_delayable lightlevel_poll_work{};
 	bool lastdata_subscription_started{};
@@ -199,7 +199,7 @@ int plejd_monitor_activate_scene(uint8_t scene_index)
 	return Monitor::Get().ActivateScene(scene_index);
 }
 
-void plejd_monitor_connected(struct bt_conn *conn, const struct plejd_gatt_handles *handles)
+void plejd_monitor_connected(struct bt_conn *conn, const Plejd::GattHandles *handles)
 {
 	Monitor::Get().Connected(conn, handles);
 }
@@ -305,7 +305,7 @@ void Monitor::clear_pending_control_requests(void)
 
 void Monitor::disconnect_current(void)
 {
-	plejd_discovery_disconnect(plejd_conn);
+	Plejd::Discovery::Instance().Disconnect(plejd_conn);
 }
 
 static const struct plejd_device_map_entry *find_device_by_address(uint8_t address)
@@ -1008,7 +1008,7 @@ void Monitor::authentication_complete(struct bt_conn *conn, int status)
 }
 
 void Monitor::Connected(struct bt_conn *conn,
-			     const struct plejd_gatt_handles *handles)
+			const Plejd::GattHandles *handles)
 {
 	plejd_conn = conn;
 	gatt_handles = *handles;

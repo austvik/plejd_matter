@@ -13,7 +13,7 @@
 
 #include "plejd/auth.h"
 #include "device_map.h"
-#include "discovery.h"
+#include "plejd/discovery.h"
 #include "matter_bridge.h"
 #include "monitor.h"
 #include "plejd.h"
@@ -40,6 +40,16 @@ int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 }
 
 namespace Plejd {
+class MonitorTestDiscovery {
+public:
+	static MonitorTestDiscovery &Instance()
+	{
+		static MonitorTestDiscovery discovery;
+		return discovery;
+	}
+	void Disconnect(struct bt_conn *conn) { monitor_fake_discovery_disconnect(conn); }
+};
+
 class MonitorTestAuth {
 public:
 	static MonitorTestAuth &Instance()
@@ -72,12 +82,13 @@ public:
 #define bt_gatt_subscribe monitor_fake_gatt_subscribe
 #define bt_gatt_discover monitor_fake_gatt_discover
 #define bt_conn_get_dst monitor_fake_conn_get_dst
-#define plejd_discovery_disconnect monitor_fake_discovery_disconnect
+#define Discovery MonitorTestDiscovery
 #define Auth MonitorTestAuth
 #define State MonitorTestState
 
 #include "plejd/monitor.cpp"
 
+#undef Discovery
 #undef Auth
 #undef State
 

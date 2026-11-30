@@ -142,7 +142,7 @@ target_include_directories(app PRIVATE
 target_sources(app PRIVATE
 	src/plejd/auth.cpp
 	src/device_map.c
-	src/discovery.c
+	src/plejd/discovery.cpp
 	src/main.c
 	src/plejd_bridge.c
 	src/plejd_matter_endpoints.cpp

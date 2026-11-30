@@ -83,7 +83,7 @@ Unrelated BLE advertisers are ignored.
 
 ## Firmware modules
 
-`discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
+`plejd/discovery.cpp` scans for Plejd advertisers and discovers GATT characteristics.
 `plejd/auth.cpp` handles the challenge-response handshake, while `plejd_crypto.c` contains
 LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
 device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData

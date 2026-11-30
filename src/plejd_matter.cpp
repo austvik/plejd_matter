@@ -21,7 +21,7 @@
 #include "bridge_manager.h"
 #include "clusters/identify.h"
 #include "device_map.h"
-#include "discovery.h"
+#include "plejd/discovery.h"
 #include "monitor.h"
 #include "plejd_bridge.h"
 #include "watchdog.h"
@@ -280,7 +280,7 @@ int StartPlejdDiscoveryWhenReady()
 	}
 
 	LOG_INF("Starting Plejd discovery");
-	const int err = plejd_discovery_start();
+	const int err = Plejd::Discovery::Instance().Start();
 	if (err != 0) {
 		LOG_ERR("Plejd discovery could not start after Matter BLE advertising: %d", err);
 		return err;
@@ -320,7 +320,8 @@ CHIP_ERROR PostServerInit()
 		return CHIP_ERROR_INTERNAL;
 	}
 
-	plejdErr = plejd_discovery_init(plejd_monitor_connected, plejd_monitor_disconnected);
+	plejdErr = Plejd::Discovery::Instance().Init(plejd_monitor_connected,
+						    plejd_monitor_disconnected);
 	if (plejdErr != 0) {
 		LOG_ERR("Plejd discovery initialization failed: %d", plejdErr);
 		return CHIP_ERROR_INTERNAL;

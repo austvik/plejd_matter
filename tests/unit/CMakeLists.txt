@@ -36,7 +36,7 @@ target_sources(app PRIVATE
 	src/color_temperature_test.cpp
 	src/device_map_test.cpp
 	src/discovery_test.cpp
-	src/discovery_access.c
+	src/discovery_access.cpp
 	src/plejd_bridge_test.cpp
 	src/plejd_crypto_test.cpp
 	src/plejd_crypto_access.c

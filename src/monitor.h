@@ -5,7 +5,7 @@
 
 #include <zephyr/bluetooth/conn.h>
 
-#include "discovery.h"
+#include "plejd/discovery.h"
 
 int plejd_monitor_init(void);
 int plejd_monitor_write_output(uint8_t address, bool on, bool set_level,
@@ -16,5 +16,5 @@ int plejd_monitor_write_thermostat_setpoint(uint8_t address,
 int plejd_monitor_write_thermostat_mode(uint8_t address, uint8_t mode);
 int plejd_monitor_activate_scene(uint8_t scene_index);
 void plejd_monitor_connected(struct bt_conn *conn,
-			     const struct plejd_gatt_handles *handles);
+			     const Plejd::GattHandles *handles);
 void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason);
