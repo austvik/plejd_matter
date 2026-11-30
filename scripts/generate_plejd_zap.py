@@ -34,6 +34,57 @@ def generate_zap(
     ):
         raise ValueError("Matter bridge ZAP already defines a Plejd endpoint type")
 
+    placeholder = next(
+        (
+            endpoint
+            for endpoint in bridge.get("endpoints", [])
+            if endpoint.get("endpointId") == 2
+        ),
+        None,
+    )
+    if (
+        placeholder is None
+        or placeholder.get("endpointTypeName") != "MA-onofflight"
+    ):
+        raise ValueError(
+            "Matter bridge ZAP has no On/Off light placeholder endpoint"
+        )
+    onoff_light_type = next(
+        (
+            endpoint_type
+            for endpoint_type in endpoint_types
+            if endpoint_type.get("deviceTypeName") == "MA-onofflight"
+        ),
+        None,
+    )
+    if onoff_light_type is None:
+        raise ValueError("Matter bridge ZAP has no MA-onofflight type")
+    onoff_server_cluster = next(
+        (
+            cluster
+            for cluster in onoff_light_type.get("clusters", [])
+            if cluster.get("name") == "On/Off"
+            and cluster.get("side") == "server"
+        ),
+        None,
+    )
+    if onoff_server_cluster is None:
+        raise ValueError("Matter bridge ZAP has no server On/Off cluster")
+
+    onoff_light_index = endpoint_types.index(onoff_light_type)
+    if any(
+        endpoint is not placeholder
+        and endpoint.get("endpointTypeName") == "MA-onofflight"
+        for endpoint in bridge.get("endpoints", [])
+    ):
+        raise ValueError("Matter bridge ZAP has additional On/Off light endpoints")
+    endpoint_types.pop(onoff_light_index)
+    for endpoint in bridge.get("endpoints", []):
+        if endpoint is not placeholder:
+            endpoint_type_index = endpoint.get("endpointTypeIndex")
+            if isinstance(endpoint_type_index, int) and endpoint_type_index > onoff_light_index:
+                endpoint["endpointTypeIndex"] = endpoint_type_index - 1
+
     light_types = (
         (
             dimmable_light,
@@ -99,21 +150,11 @@ def generate_zap(
             "Matter temperature sensor ZAP has no server Temperature Measurement cluster"
         )
     thermostat_type["clusters"].append(copy.deepcopy(temperature_measurement))
+    thermostat_type["clusters"].append(copy.deepcopy(onoff_server_cluster))
     thermostat_type["id"] = max(
         endpoint_type["id"] for endpoint_type in endpoint_types
     ) + 1
     endpoint_types.append(thermostat_type)
-
-    placeholder = next(
-        (
-            endpoint
-            for endpoint in bridge.get("endpoints", [])
-            if endpoint.get("endpointId") == 2
-        ),
-        None,
-    )
-    if placeholder is None or placeholder.get("endpointTypeName") != "MA-onofflight":
-        raise ValueError("Matter bridge ZAP has no On/Off light placeholder endpoint")
 
     placeholder["endpointTypeName"] = "MA-thermostat"
     placeholder["endpointTypeIndex"] = len(endpoint_types) - 1
@@ -183,6 +224,10 @@ def generate_matter(
             temperature_sensor, "server cluster TemperatureMeasurement"
         ),
     ]
+    if "server cluster Switch" in bridge:
+        switch_server = extract_idl_block(bridge, "server cluster Switch")
+        bridge = bridge.replace(switch_server, "", 1)
+
     first_endpoint = re.search(r"(?m)^[ \t]*endpoint\s+\d+\s*\{", bridge)
     if first_endpoint is None:
         raise ValueError("Matter bridge IDL has no endpoint definitions")

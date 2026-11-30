@@ -61,6 +61,22 @@ def output_mappings(data, device_id):
     return mappings
 
 
+def output_endpoint_ids(data):
+    addresses = set()
+    for device in data.get("devices", []):
+        if not isinstance(device, dict):
+            continue
+        device_id = device.get("deviceId")
+        if device_id:
+            addresses.update(
+                address for _, address in output_mappings(data, device_id)
+            )
+    return {
+        address: 3 + index
+        for index, address in enumerate(sorted(addresses))
+    }
+
+
 def color_temperature_range(settings):
     color_temperature = settings.get("colorTemperature")
     if not isinstance(color_temperature, dict):
@@ -117,6 +133,7 @@ def device_map(data):
         for room in data.get("rooms", [])
     }
     mapped = {}
+    endpoint_ids = output_endpoint_ids(data)
     settings_by_output = {}
     for setting in data.get("outputSettings", []):
         if not isinstance(setting, dict) or not setting.get("deviceId"):
@@ -129,7 +146,8 @@ def device_map(data):
 
     for device in data.get("devices", []):
         device_id = device.get("deviceId")
-        if not device_id:
+        name = device.get("title")
+        if not device_id or not name:
             continue
 
         traits = device.get("traits", 0)
@@ -141,7 +159,6 @@ def device_map(data):
         if not isinstance(traits, int):
             raise ValueError(f"Invalid Plejd device traits for {device_id}")
 
-        name = device.get("title") or "Unnamed Plejd device"
         room = rooms.get(device.get("roomId"), "Unassigned")
         dimmable = bool(traits & 0x02)
         for output, address in output_mappings(data, device_id):
@@ -170,6 +187,7 @@ def device_map(data):
                     thermostat,
                     min_heat_setpoint,
                     max_heat_setpoint,
+                    endpoint_ids[address],
                 ),
             )
 
@@ -177,6 +195,44 @@ def device_map(data):
         (address, *entry)
         for address, entry in mapped.items()
     )
+
+
+def scene_map(data, endpoint_base=3):
+    scenes = data.get("scenes", [])
+    scene_indices = data.get("sceneIndex", {})
+    if not isinstance(scenes, list) or not isinstance(scene_indices, dict):
+        raise ValueError("Plejd diagnostics contain invalid scene mappings")
+
+    mapped = []
+    seen_ids = set()
+    seen_indices = set()
+    for scene in scenes:
+        if not isinstance(scene, dict) or scene.get("hiddenFromSceneList", False):
+            continue
+
+        scene_id = scene.get("sceneId")
+        if not isinstance(scene_id, str) or not scene_id:
+            raise ValueError("Plejd diagnostics contain a scene without an ID")
+        if scene_id not in scene_indices:
+            raise ValueError("Plejd diagnostics contain a scene without an index")
+        try:
+            index = parse_int(scene_indices[scene_id])
+        except (TypeError, ValueError) as error:
+            raise ValueError("Plejd diagnostics contain an invalid scene index") from error
+        if not 0 <= index <= 0xFF:
+            raise ValueError("Plejd scene index is out of range")
+        if scene_id in seen_ids or index in seen_indices:
+            raise ValueError("Plejd diagnostics contain duplicate scene mappings")
+
+        name = scene.get("title") or "Unnamed Plejd scene"
+        mapped.append((index, scene_id, name))
+        seen_ids.add(scene_id)
+        seen_indices.add(index)
+
+    return [
+        (index, scene_id, name, endpoint_base + position)
+        for position, (index, scene_id, name) in enumerate(sorted(mapped))
+    ]
 
 
 def generate_config(env_path, diagnostics_path, config_header, config_source,
@@ -192,6 +248,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         raise ValueError("Plejd diagnostics must contain a data object")
 
     mappings = device_map(data)
+    scenes = scene_map(data, 3 + len(output_endpoint_ids(data)))
     if not mappings:
         raise ValueError("Plejd diagnostics contain no output address mappings")
 
@@ -229,13 +286,26 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         thermostat,
         min_heat_setpoint,
         max_heat_setpoint,
+        endpoint_id,
     ) in mappings:
         map_lines.append(
             f"\t{{ {address}, {c_string(name)}, {c_string(room)}, "
             f"{1 if dimmable else 0}, {1 if tunable_white else 0}, "
             f"{min_mireds}, {max_mireds}, {1 if thermostat else 0}, "
-            f"{min_heat_setpoint}, {max_heat_setpoint} }},"
+            f"{min_heat_setpoint}, {max_heat_setpoint}, {endpoint_id} }},"
         )
+    map_lines.extend(["};", ""])
+    map_lines.extend([
+        f"#define PLEJD_SCENE_MAP_COUNT {len(scenes)}",
+        "static const struct plejd_scene_map_entry plejd_scene_map[] = {",
+    ])
+    if scenes:
+        map_lines.extend(
+            f"\t{{ {index}, {c_string(scene_id)}, {c_string(name)}, {endpoint_id} }},"
+            for index, scene_id, name, endpoint_id in scenes
+        )
+    else:
+        map_lines.append('\t{ 0, "", "", 3 },')
     map_lines.extend(["};", ""])
 
     for output_path, lines in (

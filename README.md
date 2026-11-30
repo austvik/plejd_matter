@@ -28,12 +28,19 @@ if a connection attempt fails. It authenticates with `PLEJD_CRYPTO_KEY`,
 subscribes to light-level and LastData notifications, and requests light states
 every five seconds. It decrypts LastData state and button events, maps output
 addresses to device and room names from Home Assistant diagnostics, and logs
-state changes plus button press/release events. Two presses within 500 ms are
+state changes plus button press/release events. Device records without a title
+are ignored when generating the output map while their address slots remain
+reserved, preserving the Matter endpoint IDs of titled devices and scenes.
+Two presses within 500 ms are
 marked as a double-click heuristic. Matter creates a bridged light endpoint for
 each mapped light and a thermostat endpoint for each supported non-PWM climate
-output. It reports state changes
-and Plejd connection reachability, and supports Wi-Fi commissioning through the
-nRF7002. Outputs with Plejd's `DIM` trait expose Matter Level Control. Outputs
+output. Plejd scenes are bridged as On/Off Light devices (Matter device type
+`0x0100`), so Apple Home presents them as lights rather than power outlets. The
+On command activates the mapped Plejd scene, and incoming Plejd LastData scene
+events briefly update the endpoint state. Matter On commands for Nede and
+NedeAv are hardware-verified. The bridge reports state changes and Plejd
+connection reachability, and supports Wi-Fi commissioning through the nRF7002.
+Outputs with Plejd's `DIM` trait expose Matter Level Control. Outputs
 with both Plejd's `DIM` and
 `TEMP` traits and color-temperature settings also expose Matter Color Control;
 other outputs remain On/Off-only. Every light exposes the required Matter
@@ -87,8 +94,9 @@ configuration.
 
 ## Backlog
 
-- Add support for PWM-regulated Plejd climate outputs.
-- Identify Plejd scenes and add Matter scene discovery and control.
+- Add watchdog support to recover from firmware hangs.
+- Verify that Plejd-button scene activations are reported to Matter/Apple Home.
+- Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests; focused decoder, configuration, and Matter
   model-generation tests are available.
@@ -197,8 +205,9 @@ chip-tool onoff read on-off 1234 ENDPOINT_ID
 
 In the current build, bridged light endpoints start at ID `3`; the successful
 test `chip-tool onoff read on-off 1234 3` returned `OnOff: TRUE`. Endpoint IDs
-can change if the mapped devices or endpoint configuration changes, so use the
-parts list rather than assuming an ID. On/Off commands control the real Plejd
+are based on sorted Plejd output addresses, with slots reserved for untitled
+outputs; use the parts list rather than assuming an ID when configuration
+changes. On/Off commands control the real Plejd
 output. Brightness control is available only on outputs whose diagnostics
 include Plejd's `DIM` trait; test commands with care because they change the
 physical lights. Tunable-white outputs with Plejd's `TEMP` trait and configured

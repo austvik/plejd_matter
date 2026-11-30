@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include <zephyr/logging/log.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
 #include <app-common/zap-generated/ids/Clusters.h>
@@ -139,6 +140,13 @@ constexpr chip::CommandId onOffIncomingCommands[] = {
 	chip::kInvalidCommandId,
 };
 
+constexpr chip::CommandId sceneOnOffIncomingCommands[] = {
+	OnOff::Commands::Off::Id,
+	OnOff::Commands::On::Id,
+	OnOff::Commands::Toggle::Id,
+	chip::kInvalidCommandId,
+};
+
 constexpr chip::CommandId levelControlIncomingCommands[] = {
 	LevelControl::Commands::MoveToLevel::Id,
 	LevelControl::Commands::Move::Id,
@@ -221,6 +229,14 @@ DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
 
+DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedSceneClusters)
+DECLARE_DYNAMIC_CLUSTER(OnOff::Id, onOffAttrs, ZAP_CLUSTER_MASK(SERVER),
+			sceneOnOffIncomingCommands, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs, ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id, bridgedDeviceBasicAttrs,
+				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER_LIST_END;
+
 DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedThermostatClusters)
 DECLARE_DYNAMIC_CLUSTER(Thermostat::Id, thermostatAttrs,
 			ZAP_CLUSTER_MASK(SERVER), thermostatIncomingCommands,
@@ -241,9 +257,12 @@ DECLARE_DYNAMIC_ENDPOINT(bridgedLightEndpoint, bridgedLightClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedDimmableLightEndpoint, bridgedDimmableLightClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedTunableWhiteLightEndpoint,
 			 bridgedTunableWhiteLightClusters);
+DECLARE_DYNAMIC_ENDPOINT(bridgedSceneEndpoint, bridgedSceneClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedThermostatEndpoint, bridgedThermostatClusters);
 
 constexpr uint8_t kBridgedOnOffEndpointVersion = 3;
+constexpr chip::DeviceTypeId kOnOffLightDeviceType =
+	static_cast<chip::DeviceTypeId>(Nrf::MatterBridgedDevice::DeviceType::OnOffLight);
 constexpr chip::DeviceTypeId kDimmableLightDeviceType = 0x0101;
 constexpr chip::DeviceTypeId kColorTemperatureLightDeviceType = 0x010c;
 constexpr chip::DeviceTypeId kThermostatDeviceType = 0x0301;
@@ -251,8 +270,7 @@ constexpr chip::EndpointId kAggregatorEndpointId = 1;
 constexpr size_t kAddressCount = 256;
 
 constexpr EmberAfDeviceType kBridgedOnOffDeviceTypes[] = {
-	{ static_cast<chip::DeviceTypeId>(Nrf::MatterBridgedDevice::DeviceType::OnOffLight),
-	  kBridgedOnOffEndpointVersion },
+	{ kOnOffLightDeviceType, kBridgedOnOffEndpointVersion },
 	{ static_cast<chip::DeviceTypeId>(Nrf::MatterBridgedDevice::DeviceType::BridgedNode),
 	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
 };
@@ -275,6 +293,12 @@ constexpr EmberAfDeviceType kBridgedThermostatDeviceTypes[] = {
 	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
 };
 
+constexpr EmberAfDeviceType kBridgedSceneDeviceTypes[] = {
+	{ kOnOffLightDeviceType, kBridgedOnOffEndpointVersion },
+	{ static_cast<chip::DeviceTypeId>(Nrf::MatterBridgedDevice::DeviceType::BridgedNode),
+	  Nrf::MatterBridgedDevice::kDefaultDynamicEndpointVersion },
+};
+
 constexpr size_t kLightDataVersionSize = MATTER_ARRAY_SIZE(bridgedLightClusters);
 constexpr size_t kDimmableLightDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedDimmableLightClusters);
@@ -282,6 +306,11 @@ constexpr size_t kTunableWhiteLightDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedTunableWhiteLightClusters);
 constexpr size_t kThermostatDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedThermostatClusters);
+constexpr size_t kSceneDataVersionSize = MATTER_ARRAY_SIZE(bridgedSceneClusters);
+constexpr size_t kSceneIndexCount = 256;
+constexpr uint32_t kScenePulseDurationMs = 1000;
+
+void ScenePulseResetHandler(struct k_work *work);
 
 class PlejdGroupsCommandHandler final : public chip::app::CommandHandlerInterface {
 public:
@@ -687,6 +716,106 @@ private:
 	};
 };
 
+class PlejdSceneDevice final : public Nrf::MatterBridgedDevice {
+public:
+	PlejdSceneDevice(const char *uniqueId, const char *nodeLabel)
+		: MatterBridgedDevice(uniqueId, nodeLabel, "Plejd Scene")
+	{
+		mDataVersionSize = kSceneDataVersionSize;
+		mEp = &bridgedSceneEndpoint;
+		mDeviceTypeList = kBridgedSceneDeviceTypes;
+		mDeviceTypeListSize = MATTER_ARRAY_SIZE(kBridgedSceneDeviceTypes);
+		mDataVersion = static_cast<chip::DataVersion *>(
+			chip::Platform::MemoryAlloc(sizeof(chip::DataVersion) *
+						    mDataVersionSize));
+		if (mDataVersion != nullptr) {
+			std::memset(mDataVersion, 0,
+				    sizeof(chip::DataVersion) * mDataVersionSize);
+		}
+	}
+
+	bool IsReady() const { return mDataVersion != nullptr; }
+
+	uint16_t GetDeviceType() const override
+	{
+		return kOnOffLightDeviceType;
+	}
+
+	CHIP_ERROR HandleRead(ClusterId clusterId, AttributeId attributeId,
+			      uint8_t *buffer, uint16_t maxReadLength) override
+	{
+		if (clusterId != OnOff::Id) {
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+		switch (attributeId) {
+		case OnOff::Attributes::OnOff::Id:
+			return CopyAttribute(&mOnOff, sizeof(mOnOff), buffer,
+					     maxReadLength);
+		case OnOff::Attributes::GlobalSceneControl::Id: {
+			const bool globalSceneControl = false;
+			return CopyAttribute(&globalSceneControl,
+					     sizeof(globalSceneControl), buffer,
+					     maxReadLength);
+		}
+		case OnOff::Attributes::FeatureMap::Id: {
+			const uint32_t featureMap = 0;
+			return CopyAttribute(&featureMap, sizeof(featureMap), buffer,
+					     maxReadLength);
+		}
+		case OnOff::Attributes::ClusterRevision::Id: {
+			const uint16_t revision = 6;
+			return CopyAttribute(&revision, sizeof(revision), buffer,
+					     maxReadLength);
+		}
+		default:
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+	}
+
+	CHIP_ERROR HandleWrite(ClusterId clusterId, AttributeId attributeId,
+			       uint8_t *buffer, size_t size) override
+	{
+		if (clusterId == BridgedDeviceBasicInformation::Id &&
+		    attributeId ==
+			    BridgedDeviceBasicInformation::Attributes::NodeLabel::Id) {
+			return HandleWriteDeviceBasicInformation(clusterId,
+								 attributeId, buffer,
+								 size);
+		}
+		if (buffer != nullptr && clusterId == OnOff::Id &&
+		    attributeId == OnOff::Attributes::OnOff::Id &&
+		    size == sizeof(mOnOff)) {
+			mOnOff = *buffer != 0U;
+			return CHIP_NO_ERROR;
+		}
+		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+	}
+
+	CHIP_ERROR HandleAttributeChange(ClusterId clusterId,
+					 AttributeId attributeId, void *data,
+					 size_t dataSize) override
+	{
+		if (clusterId == BridgedDeviceBasicInformation::Id) {
+			return HandleWriteDeviceBasicInformation(clusterId,
+								 attributeId, data,
+								 dataSize);
+		}
+		if (clusterId == Identify::Id) {
+			return HandleWriteIdentify(attributeId, data, dataSize);
+		}
+		if (clusterId == OnOff::Id &&
+		    attributeId == OnOff::Attributes::OnOff::Id && data != nullptr &&
+		    dataSize == sizeof(mOnOff)) {
+			mOnOff = *static_cast<bool *>(data);
+			return CHIP_NO_ERROR;
+		}
+		return CHIP_ERROR_INVALID_ARGUMENT;
+	}
+
+private:
+	bool mOnOff{ false };
+};
+
 class PlejdOnOffProvider final : public Nrf::BridgedDeviceDataProvider {
 public:
 	PlejdOnOffProvider(uint8_t address, bool dimmable, bool tunableWhite)
@@ -813,6 +942,103 @@ private:
 	uint8_t mLevel{ 254 };
 	uint16_t mColorTemperatureMireds{ 250 };
 	bool mReachable{ true };
+};
+
+class PlejdSceneProvider final : public Nrf::BridgedDeviceDataProvider {
+public:
+	explicit PlejdSceneProvider(uint8_t sceneIndex)
+		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
+		  mSceneIndex(sceneIndex)
+	{
+		k_work_init_delayable(&mPulseResetWork, ScenePulseResetHandler);
+	}
+
+	void Init() override {}
+
+	void NotifyUpdateState(ClusterId clusterId, AttributeId attributeId,
+			       void *data, size_t dataSize) override
+	{
+		mUpdateAttributeCallback(*this, clusterId, attributeId, data,
+					 dataSize);
+	}
+
+	CHIP_ERROR UpdateState(ClusterId clusterId, AttributeId attributeId,
+			       uint8_t *buffer) override
+	{
+		if (buffer == nullptr || clusterId != OnOff::Id ||
+		    attributeId != OnOff::Attributes::OnOff::Id) {
+			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
+		}
+
+		const bool active = *buffer != 0U;
+		if (active) {
+			LOG_INF("Matter->Plejd scene request: index=%u", mSceneIndex);
+			const int error =
+				plejd_monitor_activate_scene(mSceneIndex);
+			if (error != 0) {
+				return MapMonitorError(error);
+			}
+		}
+		SetState(active);
+		return CHIP_NO_ERROR;
+	}
+
+	void SetState(bool active)
+	{
+		if (mOnOff != active) {
+			mOnOff = active;
+			NotifyUpdateState(OnOff::Id, OnOff::Attributes::OnOff::Id,
+					  &mOnOff, sizeof(mOnOff));
+		}
+		if (active) {
+			(void)k_work_reschedule(&mPulseResetWork,
+						K_MSEC(kScenePulseDurationMs));
+		} else {
+			(void)k_work_cancel_delayable(&mPulseResetWork);
+		}
+	}
+
+	void SetReachable(bool reachable)
+	{
+		if (mReachable == reachable) {
+			return;
+		}
+		mReachable = reachable;
+		NotifyUpdateState(
+			BridgedDeviceBasicInformation::Id,
+			BridgedDeviceBasicInformation::Attributes::Reachable::Id,
+			&mReachable, sizeof(mReachable));
+	}
+
+	bool OwnsPulseResetWork(const struct k_work_delayable *work) const
+	{
+		return &mPulseResetWork == work;
+	}
+
+	void HandlePulseReset()
+	{
+		plejd_matter_update_scene(mSceneIndex, false);
+	}
+
+private:
+	static CHIP_ERROR MapMonitorError(int error)
+	{
+		switch (error) {
+		case -ENOTCONN:
+			return CHIP_ERROR_INCORRECT_STATE;
+		case -ENOENT:
+			return CHIP_ERROR_NOT_FOUND;
+		case -ENOBUFS:
+			return CHIP_ERROR_NO_MEMORY;
+		default:
+			return CHIP_ERROR_INTERNAL;
+		}
+	}
+
+	uint8_t mSceneIndex;
+	bool mOnOff{ false };
+	bool mReachable{ true };
+	struct k_work_delayable mPulseResetWork;
 };
 
 class PlejdThermostatDevice final : public Nrf::MatterBridgedDevice {
@@ -1274,12 +1500,26 @@ private:
 
 PlejdOnOffProvider *sProviders[kAddressCount]{};
 PlejdThermostatProvider *sThermostatProviders[kAddressCount]{};
+PlejdSceneProvider *sSceneProviders[kSceneIndexCount]{};
 PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
 PlejdThermostatCommandHandler *sThermostatCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
 bool sPlejdDiscoveryInitialized = false;
 bool sMatterBleAdvertisingStarted = false;
 bool sPlejdDiscoveryStarted = false;
+
+void ScenePulseResetHandler(struct k_work *work)
+{
+	auto *delayable = k_work_delayable_from_work(work);
+	for (auto *provider : sSceneProviders) {
+		if (provider != nullptr &&
+		    provider->OwnsPulseResetWork(delayable)) {
+			provider->HandlePulseReset();
+			return;
+		}
+	}
+	LOG_ERR("Scene pulse timer has no Matter provider");
+}
 
 struct OutputUpdate {
 	uint8_t address;
@@ -1297,6 +1537,9 @@ struct OutputUpdate {
 	uint8_t thermostatMode;
 	bool heatingKnown;
 	bool heating;
+	bool updateScene;
+	uint8_t sceneIndex;
+	bool sceneActive;
 };
 
 void ApplyUpdate(intptr_t context)
@@ -1312,6 +1555,16 @@ void ApplyUpdate(intptr_t context)
 			if (provider != nullptr) {
 				provider->SetReachable(update->reachable);
 			}
+		}
+		for (auto *provider : sSceneProviders) {
+			if (provider != nullptr) {
+				provider->SetReachable(update->reachable);
+			}
+		}
+	} else if (update->updateScene) {
+		if (sSceneProviders[update->sceneIndex] != nullptr) {
+			sSceneProviders[update->sceneIndex]->SetState(
+				update->sceneActive);
 		}
 	} else if (update->updateThermostat &&
 		   sThermostatProviders[update->address] != nullptr) {
@@ -1353,16 +1606,25 @@ int ScheduleUpdate(const OutputUpdate &update)
 CHIP_ERROR AddMappedDevices()
 {
 	const size_t deviceCount = plejd_device_map_count();
-	if (deviceCount == 0 || deviceCount > Nrf::BridgeManager::kMaxBridgedDevices) {
-		LOG_ERR("Mapped Plejd output count is invalid: %u",
-			static_cast<unsigned int>(deviceCount));
+	const size_t sceneCount = plejd_scene_map_count();
+	LOG_INF("Preparing %u Plejd outputs and %u scenes",
+		static_cast<unsigned int>(deviceCount),
+		static_cast<unsigned int>(sceneCount));
+	if (deviceCount == 0 ||
+	    deviceCount > Nrf::BridgeManager::kMaxBridgedDevices ||
+	    sceneCount >
+		    Nrf::BridgeManager::kMaxBridgedDevices - deviceCount) {
+		LOG_ERR("Mapped Plejd endpoint count exceeds the bridge limit");
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	}
 
+	uint8_t nextPairIndex = 0;
+	uint16_t lastEndpointId = 2;
 	for (size_t i = 0; i < deviceCount; ++i) {
 		const auto *entry = plejd_device_map_at(i);
 		if (entry == nullptr || entry->address == 0U || entry->name == nullptr ||
 		    entry->name[0] == '\0' ||
+		    entry->endpoint_id <= lastEndpointId ||
 		    sProviders[entry->address] != nullptr ||
 		    sThermostatProviders[entry->address] != nullptr) {
 			LOG_ERR("Invalid or duplicate Plejd output address at map index %u",
@@ -1392,6 +1654,8 @@ CHIP_ERROR AddMappedDevices()
 		char nodeLabel[Nrf::MatterBridgedDevice::kNodeLabelSize]{};
 		std::snprintf(uniqueId, sizeof(uniqueId), "plejd-%02X", entry->address);
 		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", entry->name);
+		LOG_INF("Adding Plejd endpoint %u for %s (address %u)",
+			entry->endpoint_id, nodeLabel, entry->address);
 
 		Nrf::MatterBridgedDevice *device = nullptr;
 		Nrf::BridgedDeviceDataProvider *provider = nullptr;
@@ -1429,14 +1693,17 @@ CHIP_ERROR AddMappedDevices()
 		}
 
 		Nrf::MatterBridgedDevice *devices[] = { device };
-		uint8_t pairIndexes[1]{};
+		uint8_t pairIndexes[1]{ nextPairIndex };
+		uint16_t endpointIds[1]{ entry->endpoint_id };
 		CHIP_ERROR err = Nrf::BridgeManager::Instance().AddBridgedDevices(
-			devices, provider, 1, pairIndexes);
+			devices, provider, 1, pairIndexes, endpointIds);
 		if (err != CHIP_NO_ERROR) {
 			LOG_ERR("Could not add Matter endpoint for Plejd address %u: %" CHIP_ERROR_FORMAT,
 				entry->address, err.Format());
 			return err;
 		}
+		++nextPairIndex;
+		lastEndpointId = entry->endpoint_id;
 
 		auto *groupsHandler = chip::Platform::New<PlejdGroupsCommandHandler>(
 			device->GetEndpointId());
@@ -1493,6 +1760,55 @@ CHIP_ERROR AddMappedDevices()
 		}
 	}
 
+	for (size_t i = 0; i < sceneCount; ++i) {
+		const auto *scene = plejd_scene_map_at(i);
+		if (scene == nullptr || scene->id == nullptr ||
+		    scene->id[0] == '\0' || scene->name == nullptr ||
+		    scene->name[0] == '\0' ||
+		    scene->endpoint_id <= lastEndpointId ||
+		    sSceneProviders[scene->index] != nullptr) {
+			LOG_ERR("Invalid or duplicate Plejd scene mapping at index %u",
+				static_cast<unsigned int>(i));
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+
+		char uniqueId[Nrf::MatterBridgedDevice::kUniqueIDSize]{};
+		char nodeLabel[Nrf::MatterBridgedDevice::kNodeLabelSize]{};
+		std::snprintf(uniqueId, sizeof(uniqueId), "%.31s", scene->id);
+		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", scene->name);
+		LOG_INF("Adding Plejd scene endpoint %u for %s (scene %u)",
+			scene->endpoint_id, nodeLabel, scene->index);
+
+		auto *sceneDevice = chip::Platform::New<PlejdSceneDevice>(
+			uniqueId, nodeLabel);
+		auto *sceneProvider =
+			chip::Platform::New<PlejdSceneProvider>(scene->index);
+		if (sceneDevice == nullptr || sceneProvider == nullptr ||
+		    !sceneDevice->IsReady()) {
+			chip::Platform::Delete(sceneDevice);
+			chip::Platform::Delete(sceneProvider);
+			return CHIP_ERROR_NO_MEMORY;
+		}
+
+		Nrf::MatterBridgedDevice *devices[] = { sceneDevice };
+		uint8_t pairIndexes[1]{ nextPairIndex };
+		uint16_t endpointIds[1]{ scene->endpoint_id };
+		CHIP_ERROR err = Nrf::BridgeManager::Instance().AddBridgedDevices(
+			devices, sceneProvider, 1, pairIndexes, endpointIds);
+		if (err != CHIP_NO_ERROR) {
+			LOG_ERR("Could not add Matter endpoint for Plejd scene %u: %" CHIP_ERROR_FORMAT,
+				scene->index, err.Format());
+			return err;
+		}
+		++nextPairIndex;
+		lastEndpointId = scene->endpoint_id;
+
+		sSceneProviders[scene->index] = sceneProvider;
+		sSceneProviders[scene->index]->SetReachable(false);
+		LOG_INF("Added Matter scene endpoint for %s (Plejd scene %u)",
+			nodeLabel, scene->index);
+	}
+
 	return CHIP_NO_ERROR;
 }
 
@@ -1508,6 +1824,7 @@ int StartPlejdDiscoveryWhenReady()
 		return 0;
 	}
 
+	LOG_INF("Starting Plejd discovery");
 	const int err = plejd_discovery_start();
 	if (err != 0) {
 		LOG_ERR("Plejd discovery could not start after Matter BLE advertising: %d", err);
@@ -1620,6 +1937,15 @@ extern "C" void plejd_matter_update_thermostat(
 	update.thermostatMode = mode;
 	update.heatingKnown = heating_known;
 	update.heating = heating;
+	(void)ScheduleUpdate(update);
+}
+
+extern "C" void plejd_matter_update_scene(uint8_t scene_index, bool active)
+{
+	OutputUpdate update{};
+	update.updateScene = true;
+	update.sceneIndex = scene_index;
+	update.sceneActive = active;
 	(void)ScheduleUpdate(update);
 }
 

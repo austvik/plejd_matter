@@ -20,7 +20,9 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 '{"endpointTypes": ['
                 '{"id": 1, "deviceTypeName": "MA-rootdevice"},'
                 '{"id": 2, "deviceTypeName": "MA-aggregator"},'
-                '{"id": 3, "deviceTypeName": "MA-onofflight"}'
+                '{"id": 3, "deviceTypeName": "MA-onofflight", "clusters": ['
+                '{"name": "On/Off", "side": "server", "commands": ['
+                '{"name": "On", "isIncoming": 1}]}]}'
                 '], "endpoints": ['
                 '{"endpointId": 0, "endpointTypeName": "MA-rootdevice", '
                 '"endpointTypeIndex": 0},'
@@ -33,13 +35,15 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             dimmable_path.write_text(
                 '{"endpointTypes": ['
                 '{"id": 1, "deviceTypeName": "MA-dimmablelight", '
-                '"clusters": [{"name": "Level Control"}]}]}',
+                '"clusters": [{"name": "Level Control"},'
+                '{"name": "On/Off", "side": "server"}]}]}',
                 encoding="utf-8",
             )
             tunable_white_path.write_text(
                 '{"endpointTypes": ['
                 '{"id": 1, "deviceTypeName": "MA-colortemperaturelight", '
-                '"clusters": [{"name": "Color Control"}]}]}',
+                '"clusters": [{"name": "Color Control"},'
+                '{"name": "On/Off", "side": "server"}]}]}',
                 encoding="utf-8",
             )
             thermostat_path.write_text(
@@ -73,18 +77,42 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             )
             self.assertEqual(placeholder["endpointTypeName"], "MA-thermostat")
             self.assertEqual(
-                result["endpointTypes"][3]["clusters"][0]["name"],
+                result["endpointTypes"][2]["clusters"][0]["name"],
                 "Level Control",
             )
-            self.assertEqual(placeholder["endpointTypeIndex"], 5)
+            self.assertEqual(placeholder["endpointTypeIndex"], 4)
             self.assertEqual(
-                result["endpointTypes"][5]["clusters"][0]["name"],
+                result["endpointTypes"][4]["clusters"][0]["name"],
                 "Thermostat",
             )
             self.assertEqual(
-                result["endpointTypes"][5]["clusters"][1]["name"],
+                result["endpointTypes"][4]["clusters"][1]["name"],
                 "Temperature Measurement",
             )
+            self.assertEqual(
+                result["endpointTypes"][4]["clusters"][2]["name"], "On/Off"
+            )
+            self.assertEqual(
+                result["endpointTypes"][4]["clusters"][2]["commands"][0][
+                    "name"
+                ],
+                "On",
+            )
+            self.assertFalse(
+                any(
+                    endpoint_type["deviceTypeName"] == "MA-onofflight"
+                    for endpoint_type in result["endpointTypes"]
+                )
+            )
+            onoff_server_type_count = sum(
+                any(
+                    cluster.get("name") == "On/Off"
+                    and cluster.get("side") == "server"
+                    for cluster in endpoint_type.get("clusters", [])
+                )
+                for endpoint_type in result["endpointTypes"]
+            )
+            self.assertEqual(onoff_server_type_count, 3)
 
     def test_adds_light_clusters_and_server_definitions(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -97,6 +125,9 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             output_path = temp_path / "generated" / "bridge.matter"
             bridge_path.write_text(
                 "cluster OnOff = 6 {\n  command On(): DefaultSuccess = 1;\n}\n"
+                "server cluster Switch {\n"
+                "  ram attribute numberOfPositions default = 2;\n"
+                "}\n"
                 "endpoint 2 {\n"
                 "  device type ma_onofflight = 256, version 3;\n"
                 "  server cluster OnOff {\n"
@@ -154,6 +185,7 @@ class GeneratePlejdMatterTest(unittest.TestCase):
 
             result = output_path.read_text(encoding="utf-8")
             self.assertIn("server cluster OnOff", result)
+            self.assertNotIn("server cluster Switch", result)
             self.assertIn("cluster LevelControl = 8", result)
             self.assertIn("server cluster LevelControl", result)
             self.assertIn("cluster ColorControl = 768", result)

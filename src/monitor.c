@@ -24,8 +24,10 @@ LOG_MODULE_REGISTER(plejd_monitor, LOG_LEVEL_INF);
 struct plejd_control_request {
 	uint8_t address;
 	uint8_t level;
+	uint8_t scene_index;
 	uint16_t color_temperature_mireds;
 	bool on;
+	bool set_scene;
 	bool set_level;
 	bool set_color_temperature;
 	bool set_thermostat_setpoint;
@@ -94,8 +96,10 @@ static size_t temperature_read_next_index;
 static struct k_work control_write_work;
 static struct plejd_pending_control
 	pending_control_requests[PLEJD_CONTROL_ADDRESS_COUNT];
+static bool pending_scene_requests[PLEJD_CONTROL_ADDRESS_COUNT];
 static struct k_mutex pending_control_mutex;
 static uint8_t next_control_address;
+static uint8_t next_scene_index;
 
 static void disconnect_current(void);
 static void start_lightlevel_subscription(void);
@@ -122,6 +126,7 @@ static bool take_pending_control_request(struct plejd_control_request *request)
 		}
 
 		request->address = address;
+		request->set_scene = false;
 		request->on = pending->on;
 		request->set_level = pending->set_level;
 		request->set_color_temperature =
@@ -161,10 +166,36 @@ static bool take_pending_control_request(struct plejd_control_request *request)
 	return found;
 }
 
+static bool take_pending_scene_request(struct plejd_control_request *request)
+{
+	bool found = false;
+
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	for (uint16_t offset = 0; offset < PLEJD_CONTROL_ADDRESS_COUNT;
+	     offset++) {
+		uint8_t scene_index = (uint8_t)(next_scene_index + offset);
+		if (!pending_scene_requests[scene_index]) {
+			continue;
+		}
+
+		pending_scene_requests[scene_index] = false;
+		request->address = 0;
+		request->scene_index = scene_index;
+		request->set_scene = true;
+		next_scene_index = (uint8_t)(scene_index + 1U);
+		found = true;
+		break;
+	}
+	k_mutex_unlock(&pending_control_mutex);
+
+	return found;
+}
+
 static void clear_pending_control_requests(void)
 {
 	k_mutex_lock(&pending_control_mutex, K_FOREVER);
 	memset(pending_control_requests, 0, sizeof(pending_control_requests));
+	memset(pending_scene_requests, 0, sizeof(pending_scene_requests));
 	k_mutex_unlock(&pending_control_mutex);
 }
 
@@ -499,6 +530,22 @@ static uint8_t lastdata_notified(struct bt_conn *conn,
 	uint16_t command = ((uint16_t)decoded[3] << 8) | decoded[4];
 	LOG_DBG("Plejd LastData address=%u command=0x%04x",
 		decoded[0], command);
+	if (command == PLEJD_CMD_SCENE) {
+		if (length < 6U) {
+			LOG_WRN("Short Plejd scene event: %u bytes", length);
+			return BT_GATT_ITER_CONTINUE;
+		}
+
+		uint8_t scene_index = decoded[5];
+		const struct plejd_scene_map_entry *scene =
+			plejd_scene_map_find(scene_index);
+		if (scene != NULL) {
+			plejd_matter_update_scene(scene_index, true);
+			LOG_INF("Plejd scene activated source=lastdata scene=\"%s\" index=%u",
+				scene->name, scene_index);
+		}
+		return BT_GATT_ITER_CONTINUE;
+	}
 	if (command == PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE) {
 		LOG_INF("Plejd tunable-white response address=%u type=%u length=%u",
 			decoded[0], decoded[2], length);
@@ -795,8 +842,16 @@ static void control_write_complete(struct bt_conn *conn, uint8_t err,
 
 	control_write_pending = false;
 	if (err) {
-		LOG_ERR("Plejd output control write failed for address %u: %u",
-			active_control_request.address, err);
+		if (active_control_request.set_scene) {
+			LOG_ERR("Plejd scene trigger write failed: index=%u error=%u",
+				active_control_request.scene_index, err);
+		} else {
+			LOG_ERR("Plejd output control write failed for address %u: %u",
+				active_control_request.address, err);
+		}
+	} else if (active_control_request.set_scene) {
+		LOG_INF("Plejd scene trigger write completed: index=%u",
+			active_control_request.scene_index);
 	} else if (active_control_request.set_color_temperature) {
 		LOG_INF("Plejd color temperature write completed: address %u "
 			"mireds %u (%u K)",
@@ -826,23 +881,37 @@ static void control_write_complete(struct bt_conn *conn, uint8_t err,
 
 static void process_control_write(struct k_work *work)
 {
-	struct plejd_control_request request;
+	struct plejd_control_request request = { 0 };
 	size_t length;
 
 	ARG_UNUSED(work);
 
 	if (control_write_pending ||
-	    !take_pending_control_request(&request)) {
+	    (!take_pending_scene_request(&request) &&
+	     !take_pending_control_request(&request))) {
 		return;
 	}
 
 	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
-		LOG_ERR("Dropping Plejd output control request while disconnected");
+		if (request.set_scene) {
+			LOG_ERR("Dropping Plejd scene trigger while disconnected: index=%u",
+				request.scene_index);
+		} else {
+			LOG_ERR("Dropping Plejd output control request while disconnected");
+		}
 		return;
 	}
 
 	active_control_request = request;
-	if (request.set_color_temperature) {
+	if (request.set_scene) {
+		control_write_payload[0] = 0x00;
+		control_write_payload[1] = 0x01;
+		control_write_payload[2] = 0x10;
+		control_write_payload[3] = 0x00;
+		control_write_payload[4] = (uint8_t)PLEJD_CMD_SCENE;
+		control_write_payload[5] = request.scene_index;
+		length = 6U;
+	} else if (request.set_color_temperature) {
 		uint16_t kelvin =
 			plejd_mireds_to_kelvin(request.color_temperature_mireds);
 
@@ -901,8 +970,13 @@ static void process_control_write(struct k_work *work)
 	if (plejd_crypt_lastdata(bt_conn_get_dst(plejd_conn),
 				 control_write_payload, length,
 				 encrypted_control_write_payload)) {
-		LOG_ERR("Could not encrypt Plejd output control for address %u",
-			request.address);
+		if (request.set_scene) {
+			LOG_ERR("Could not encrypt Plejd scene trigger: index=%u",
+				request.scene_index);
+		} else {
+			LOG_ERR("Could not encrypt Plejd output control for address %u",
+				request.address);
+		}
 		(void)k_work_submit(&control_write_work);
 		return;
 	}
@@ -917,8 +991,13 @@ static void process_control_write(struct k_work *work)
 	int err = bt_gatt_write(plejd_conn, &control_write_params);
 	if (err) {
 		control_write_pending = false;
-		LOG_ERR("Queuing Plejd output control failed for address %u: %d",
-			request.address, err);
+		if (request.set_scene) {
+			LOG_ERR("Queuing Plejd scene trigger failed: index=%u error=%d",
+				request.scene_index, err);
+		} else {
+			LOG_ERR("Queuing Plejd output control failed for address %u: %d",
+				request.address, err);
+		}
 		(void)k_work_submit(&control_write_work);
 	}
 }
@@ -1052,6 +1131,24 @@ int plejd_monitor_write_thermostat_mode(uint8_t address, uint8_t mode)
 	pending->set_thermostat_mode = true;
 	k_mutex_unlock(&pending_control_mutex);
 
+	(void)k_work_submit(&control_write_work);
+	return 0;
+}
+
+int plejd_monitor_activate_scene(uint8_t scene_index)
+{
+	if (plejd_scene_map_find(scene_index) == NULL) {
+		return -ENOENT;
+	}
+	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
+		return -ENOTCONN;
+	}
+
+	k_mutex_lock(&pending_control_mutex, K_FOREVER);
+	pending_scene_requests[scene_index] = true;
+	k_mutex_unlock(&pending_control_mutex);
+
+	LOG_INF("Queuing Plejd scene trigger: index=%u", scene_index);
 	(void)k_work_submit(&control_write_work);
 	return 0;
 }
