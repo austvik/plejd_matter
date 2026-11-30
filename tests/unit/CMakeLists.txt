@@ -12,10 +12,13 @@ target_sources(app PRIVATE
 	src/auth_test.cpp
 	src/color_temperature_test.cpp
 	src/device_map_test.cpp
+	src/discovery_test.cpp
+	src/discovery_access.c
 	src/thermostat_test.cpp
 	${PLEJD_SRC}/auth.c
 	${PLEJD_SRC}/device_map.c
 	${PLEJD_SRC}/plejd_thermostat.c
+	${PLEJD_SRC}/plejd_uuids.c
 )
 
 # Lets tests force psa_hash_compute() to fail.
