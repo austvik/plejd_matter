@@ -1,6 +1,6 @@
 import unittest
 
-from generate_plejd_config import device_map
+from generate_plejd_config import device_map, scene_map
 
 
 class DeviceMapTest(unittest.TestCase):
@@ -16,8 +16,42 @@ class DeviceMapTest(unittest.TestCase):
         self.assertEqual(
             device_map(data),
             [
-                (17, "Dimmer", "Unassigned", True),
-                (18, "Relay", "Unassigned", False),
+                (17, "Dimmer", "Unassigned", True, False, 0, 0, False, 0, 0, 3),
+                (18, "Relay", "Unassigned", False, False, 0, 0, False, 0, 0, 4),
+            ],
+        )
+
+    def test_tunable_white_outputs_use_their_own_temperature_ranges(self):
+        data = {
+            "devices": [
+                {"deviceId": "tunable", "title": "Tunable", "traits": "0x6"},
+            ],
+            "outputAddress": {"tunable": {"0": 17, "1": 18}},
+            "outputSettings": [
+                {
+                    "deviceId": "tunable",
+                    "output": 0,
+                    "colorTemperature": {
+                        "minTemperature": 2700,
+                        "maxTemperature": 6500,
+                    },
+                },
+                {
+                    "deviceId": "tunable",
+                    "output": 1,
+                    "colorTemperature": {
+                        "minTemperature": 2200,
+                        "maxTemperature": 4000,
+                    },
+                },
+            ],
+        }
+
+        self.assertEqual(
+            device_map(data),
+            [
+                (17, "Tunable", "Unassigned", True, True, 154, 370, False, 0, 0, 3),
+                (18, "Tunable", "Unassigned", True, True, 250, 455, False, 0, 0, 4),
             ],
         )
 
@@ -29,8 +63,107 @@ class DeviceMapTest(unittest.TestCase):
 
         self.assertEqual(
             device_map(data),
-            [(19, "Unknown", "Unassigned", False)],
+            [(19, "Unknown", "Unassigned", False, False, 0, 0, False, 0, 0, 3)],
         )
+
+    def test_devices_without_titles_are_not_mapped(self):
+        data = {
+            "devices": [
+                {"deviceId": "untitled-output", "traits": 0},
+                {"deviceId": "untitled-device"},
+            ],
+            "outputAddress": {"untitled-output": [22]},
+            "deviceAddress": {"untitled-device": 23},
+        }
+
+        self.assertEqual(device_map(data), [])
+
+    def test_untitled_outputs_reserve_endpoint_ids(self):
+        data = {
+            "devices": [
+                {"deviceId": "untitled", "traits": 0},
+                {"deviceId": "named", "title": "Named", "traits": 0},
+            ],
+            "outputAddress": {"untitled": [22], "named": [23]},
+        }
+
+        self.assertEqual(
+            device_map(data),
+            [(23, "Named", "Unassigned", False, False, 0, 0, False, 0, 0, 4)],
+        )
+
+    def test_floor_thermostat_uses_user_temperature_limits(self):
+        data = {
+            "devices": [
+                {"deviceId": "thermostat", "title": "Floor", "traits": "0x28"},
+            ],
+            "outputAddress": {"thermostat": [20]},
+            "outputSettings": [
+                {
+                    "deviceId": "thermostat",
+                    "output": 0,
+                    "climateSettings": {
+                        "temperatureLimits": {
+                            "minUserInputTemperature": 15,
+                            "maxUserInputTemperature": 27,
+                        }
+                    },
+                }
+            ],
+        }
+
+        self.assertEqual(
+            device_map(data),
+            [(20, "Floor", "Unassigned", False, False, 0, 0, True, 1500, 2700, 3)],
+        )
+
+    def test_pwm_climate_output_is_not_mapped_as_supported_thermostat(self):
+        data = {
+            "devices": [
+                {"deviceId": "pwm", "title": "PWM", "traits": "0xA8"},
+            ],
+            "outputAddress": {"pwm": [21]},
+        }
+
+        self.assertEqual(
+            device_map(data),
+            [(21, "PWM", "Unassigned", False, False, 0, 0, False, 0, 0, 3)],
+        )
+
+    def test_scene_map_uses_indices_and_omits_hidden_scenes(self):
+        data = {
+            "scenes": [
+                {"sceneId": "visible-b", "title": "Evening"},
+                {
+                    "sceneId": "hidden",
+                    "title": "Hidden",
+                    "hiddenFromSceneList": True,
+                },
+                {"sceneId": "visible-a", "title": "Morning"},
+            ],
+            "sceneIndex": {
+                "visible-a": 3,
+                "visible-b": "0x02",
+                "hidden": 1,
+            },
+        }
+
+        self.assertEqual(
+            scene_map(data, endpoint_base=37),
+            [
+                (2, "visible-b", "Evening", 37),
+                (3, "visible-a", "Morning", 38),
+            ],
+        )
+
+    def test_scene_map_rejects_visible_scenes_without_an_index(self):
+        with self.assertRaisesRegex(ValueError, "without an index"):
+            scene_map(
+                {
+                    "scenes": [{"sceneId": "missing", "title": "Missing"}],
+                    "sceneIndex": {},
+                }
+            )
 
 
 if __name__ == "__main__":
