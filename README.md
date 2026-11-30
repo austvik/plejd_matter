@@ -86,8 +86,10 @@ Unrelated BLE advertisers are ignored.
 `discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
 `auth.c` handles the challenge-response handshake, while `plejd_crypto.c` contains
 LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
-device and room mapping. `monitor.c` handles polling, subscriptions, state
-events, and queued encrypted light and thermostat controls;
+device and room mapping. `plejd_state.c` decodes light-level and LastData
+notifications, tracks per-device state and forwards changes to Matter.
+`monitor.c` handles polling, subscriptions, and queued encrypted light and
+thermostat controls;
 `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
 `watchdog.c` runs a hardware-backed task watchdog (30 s timeout) that resets
 the SoC if the system work queue or the Matter thread stops responding.
@@ -99,8 +101,14 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: the decoders and GATT handling in `monitor.c`
-  and `plejd_matter.cpp` are not covered yet.
+- Add more firmware unit tests: the GATT handling and control queue in
+  `monitor.c`, and `plejd_matter.cpp`, are not covered yet.
+- Add fuzz testing of the parsers that handle untrusted input, such as
+  `plejd_state_handle_lightlevel`, `plejd_state_handle_lastdata` and the
+  thermostat decoder, for example with Zephyr's libFuzzer support on
+  `native_sim`.
+- Go through the firmware logs and clean them up: review levels, remove noise
+  and make messages consistent.
 
 ## Home Assistant diagnostics
 

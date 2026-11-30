@@ -1,7 +1,9 @@
 #include <errno.h>
 
 #include <psa/crypto.h>
+#include <zephyr/app_version.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
 
 #include "matter_bridge.h"
 #include "plejd.h"
@@ -12,7 +14,8 @@ LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
 
 int main(void)
 {
-	LOG_INF("Plejd Matter gateway starting");
+	LOG_INF("Plejd Matter gateway starting, version %s (%s)",
+		APP_VERSION_STRING, STRINGIFY(APP_BUILD_VERSION));
 
 	psa_status_t psa_err = psa_crypto_init();
 	if (psa_err != PSA_SUCCESS) {
