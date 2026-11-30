@@ -148,7 +148,7 @@ target_sources(app PRIVATE
 	src/plejd_matter_endpoints.cpp
 	src/plejd_matter.cpp
 	src/plejd/plejd_thermostat.cpp
-	src/monitor.c
+	src/plejd/monitor.cpp
 	src/plejd_crypto.c
 	src/plejd/plejd_state.cpp
 	src/plejd_uuids.c

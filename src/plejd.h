@@ -27,6 +27,10 @@
 #define PLEJD_CMD_TYPE_WRITE 0x00
 #define PLEJD_DOUBLE_CLICK_WINDOW_MS 500
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern struct bt_uuid_128 plejd_service_uuid;
 extern struct bt_uuid_128 plejd_lightlevel_uuid;
 extern struct bt_uuid_128 plejd_data_uuid;
@@ -34,3 +38,7 @@ extern struct bt_uuid_128 plejd_lastdata_uuid;
 extern struct bt_uuid_128 plejd_auth_uuid;
 extern struct bt_uuid_128 plejd_ping_uuid;
 extern struct bt_uuid_16 plejd_ccc_uuid;
+
+#ifdef __cplusplus
+}
+#endif

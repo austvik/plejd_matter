@@ -10,13 +10,14 @@
 extern "C" {
 #include "auth.h"
 #include "matter_bridge.h"
-#include "monitor.h"
 #include "plejd.h"
 #include "plejd_crypto.h"
 
 void test_monitor_reset(void);
 void test_crypto_forget_key(void);
 }
+
+#include "monitor.h"
 
 namespace {
 

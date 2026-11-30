@@ -88,7 +88,7 @@ Unrelated BLE advertisers are ignored.
 LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
 device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
-`monitor.c` handles polling, subscriptions, and queued encrypted light and
+`plejd/monitor.cpp` handles polling, subscriptions, and queued encrypted light and
 thermostat controls;
 `plejd/plejd_thermostat.cpp` decodes thermostat state;
 `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;

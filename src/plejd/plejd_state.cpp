@@ -435,17 +435,3 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 
 	return 0;
 }
-namespace {
-Plejd::State state;
-}
-
-extern "C" int plejd_state_handle_lightlevel(const uint8_t *data, uint16_t length)
-{
-	return state.HandleLightlevel(data, length);
-}
-
-extern "C" int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
-					  bool *button_event)
-{
-	return state.HandleLastdata(decoded, length, *button_event);
-}

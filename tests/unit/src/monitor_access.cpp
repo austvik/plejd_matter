@@ -1,5 +1,5 @@
 /*
- * Builds monitor.c with its Bluetooth, discovery, auth and state dependencies
+ * Builds monitor.cpp with its Bluetooth, discovery, auth and state dependencies
  * redirected to fakes that live in monitor_test.cpp, and exposes a reset for
  * its file-local state.
  */
@@ -21,6 +21,7 @@
 #include "plejd_crypto.h"
 #include "plejd/plejd_state.h"
 
+extern "C" {
 int monitor_fake_gatt_write(struct bt_conn *conn,
 			    struct bt_gatt_write_params *params);
 int monitor_fake_gatt_subscribe(struct bt_conn *conn,
@@ -36,6 +37,21 @@ void monitor_fake_auth_cancel(struct bt_conn *conn);
 int monitor_fake_state_lightlevel(const uint8_t *data, uint16_t length);
 int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 				bool *button_event);
+}
+
+namespace Plejd {
+class MonitorTestState {
+public:
+	int HandleLightlevel(const uint8_t *data, uint16_t length)
+	{
+		return monitor_fake_state_lightlevel(data, length);
+	}
+	int HandleLastdata(const uint8_t *data, uint16_t length, bool &button_event)
+	{
+		return monitor_fake_state_lastdata(data, length, &button_event);
+	}
+};
+}
 
 #define bt_gatt_write monitor_fake_gatt_write
 #define bt_gatt_subscribe monitor_fake_gatt_subscribe
@@ -44,27 +60,38 @@ int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 #define plejd_discovery_disconnect monitor_fake_discovery_disconnect
 #define plejd_auth_start monitor_fake_auth_start
 #define plejd_auth_cancel monitor_fake_auth_cancel
-#define plejd_state_handle_lightlevel monitor_fake_state_lightlevel
-#define plejd_state_handle_lastdata monitor_fake_state_lastdata
+#define State MonitorTestState
 
-#include "monitor.c"
+#include "plejd/monitor.cpp"
 
-void test_monitor_reset(void)
+#undef State
+
+namespace {
+struct MonitorTestAccess {
+	static void Reset()
+	{
+		auto &monitor = Monitor::Get();
+		k_work_cancel_delayable(&monitor.lightlevel_poll_work);
+		k_work_cancel(&monitor.control_write_work);
+		memset(monitor.pending_control_requests, 0, sizeof(monitor.pending_control_requests));
+		memset(monitor.pending_scene_requests, 0, sizeof(monitor.pending_scene_requests));
+		memset(&monitor.gatt_handles, 0, sizeof(monitor.gatt_handles));
+		memset(&monitor.active_control_request, 0, sizeof(monitor.active_control_request));
+		monitor.plejd_conn = nullptr;
+		monitor.monitor_active = false;
+		monitor.lastdata_subscription_started = false;
+		monitor.discovering_lastdata_ccc = false;
+		monitor.button_poll_pending = false;
+		monitor.button_poll_again = false;
+		monitor.control_write_pending = false;
+		monitor.temperature_read_next_index = 0U;
+		monitor.next_control_address = 0U;
+		monitor.next_scene_index = 0U;
+	}
+};
+} // namespace
+
+extern "C" void test_monitor_reset(void)
 {
-	k_work_cancel_delayable(&lightlevel_poll_work);
-	k_work_cancel(&control_write_work);
-	memset(pending_control_requests, 0, sizeof(pending_control_requests));
-	memset(pending_scene_requests, 0, sizeof(pending_scene_requests));
-	memset(&gatt_handles, 0, sizeof(gatt_handles));
-	memset(&active_control_request, 0, sizeof(active_control_request));
-	plejd_conn = NULL;
-	monitor_active = false;
-	lastdata_subscription_started = false;
-	discovering_lastdata_ccc = false;
-	button_poll_pending = false;
-	button_poll_again = false;
-	control_write_pending = false;
-	temperature_read_next_index = 0U;
-	next_control_address = 0U;
-	next_scene_index = 0U;
+	MonitorTestAccess::Reset();
 }

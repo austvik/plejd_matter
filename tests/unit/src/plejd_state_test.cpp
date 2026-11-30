@@ -153,19 +153,19 @@ ZTEST(plejd_state, test_instances_track_devices_independently)
 	zassert_equal(output_count, 2);
 }
 
-ZTEST(plejd_state, test_c_adapters_share_state_between_notifications)
+ZTEST(plejd_state, test_state_is_shared_between_notification_types)
 {
 	uint8_t rec[10];
 	lightlevel_record(rec, kDimmable, 1, 0x4000);
 	uint8_t packet[] = { kDimmable, 1, 0, 0, 0x97, 1 };
 	bool button = true;
 
-	zassert_equal(plejd_state_handle_lightlevel(rec, sizeof(rec)), 0);
-	zassert_equal(plejd_state_handle_lastdata(packet, sizeof(packet), &button), 0);
+	zassert_equal(decoder.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(decoder.HandleLastdata(packet, sizeof(packet), button), 0);
 	zassert_false(button);
 	zassert_equal(output_count, 1);
 	packet[5] = 0;
-	zassert_equal(plejd_state_handle_lastdata(packet, sizeof(packet), &button), 0);
+	zassert_equal(decoder.HandleLastdata(packet, sizeof(packet), button), 0);
 	zassert_equal(output_count, 2);
 	zassert_false(outputs[1].on);
 }
