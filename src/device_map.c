@@ -51,3 +51,16 @@ const struct plejd_scene_map_entry *plejd_scene_map_find(uint8_t scene_index)
 
 	return NULL;
 }
+
+const struct plejd_scene_button_map_entry *
+plejd_scene_button_map_find(uint8_t address, uint8_t button)
+{
+	for (size_t i = 0; i < PLEJD_SCENE_BUTTON_MAP_COUNT; i++) {
+		if (plejd_scene_button_map[i].address == address &&
+		    plejd_scene_button_map[i].button == button) {
+			return &plejd_scene_button_map[i];
+		}
+	}
+
+	return NULL;
+}

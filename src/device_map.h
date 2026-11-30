@@ -28,12 +28,20 @@ struct plejd_scene_map_entry {
 	uint16_t endpoint_id;
 };
 
+struct plejd_scene_button_map_entry {
+	uint8_t address;
+	uint8_t button;
+	uint8_t scene_index;
+};
+
 size_t plejd_device_map_count(void);
 const struct plejd_device_map_entry *plejd_device_map_at(size_t index);
 const struct plejd_device_map_entry *plejd_device_map_find(uint8_t address);
 size_t plejd_scene_map_count(void);
 const struct plejd_scene_map_entry *plejd_scene_map_at(size_t index);
 const struct plejd_scene_map_entry *plejd_scene_map_find(uint8_t scene_index);
+const struct plejd_scene_button_map_entry *
+plejd_scene_button_map_find(uint8_t address, uint8_t button);
 
 #ifdef __cplusplus
 }
