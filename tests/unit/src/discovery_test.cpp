@@ -195,7 +195,7 @@ static bt_addr_le_t make_addr(uint8_t id)
 /* Delivers one advertisement with a single name record to the scan callback. */
 static void advertise(uint16_t id, uint8_t ad_type, uint8_t name_type, const char *name)
 {
-	uint8_t buf[32];
+	uint8_t buf[48];
 	struct net_buf_simple ad = {};
 	bt_addr_le_t addr = make_addr(id);
 	size_t name_len = strlen(name);

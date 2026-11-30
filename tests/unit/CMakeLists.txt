@@ -8,19 +8,48 @@ set(PLEJD_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
 # Fixtures provide the generated device_map_data.h with synthetic data.
 target_include_directories(app PRIVATE ${PLEJD_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/fixtures)
 
+# Matter ID and enum headers are real; the bridged device base class and a few
+# stack headers are replaced by stubs, which must come first in the include path.
+set(MATTER_ROOT ${ZEPHYR_BASE}/../modules/lib/matter)
+target_include_directories(app BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
+target_include_directories(app PRIVATE
+	${MATTER_ROOT}/src
+	${MATTER_ROOT}/src/include
+	${MATTER_ROOT}/src/app
+	${MATTER_ROOT}/zzz_generated/app-common
+)
+target_compile_definitions(app PRIVATE
+	CHIP_SYSTEM_CONFIG_USE_SOCKETS=1
+	CHIP_SYSTEM_CONFIG_USE_LWIP=0
+	CHIP_SYSTEM_CONFIG_USE_NETWORK_FRAMEWORK=0
+	CHIP_SYSTEM_CONFIG_USE_OPENTHREAD_ENDPOINT=0
+)
+
 target_sources(app PRIVATE
+	src/matter_fakes.cpp
+	src/plejd_light_device_test.cpp
+	src/plejd_scene_device_test.cpp
+	src/plejd_thermostat_device_test.cpp
+	src/plejd_provider_test.cpp
+	src/plejd_groups_handler_test.cpp
 	src/auth_test.cpp
 	src/color_temperature_test.cpp
 	src/device_map_test.cpp
 	src/discovery_test.cpp
 	src/discovery_access.c
+	src/plejd_bridge_test.cpp
 	src/plejd_crypto_test.cpp
 	src/plejd_crypto_access.c
+	src/monitor_test.cpp
+	src/monitor_access.c
+	src/plejd_state_test.cpp
+	src/plejd_state_access.c
 	src/watchdog_test.cpp
 	src/watchdog_access.c
 	src/thermostat_test.cpp
 	${PLEJD_SRC}/auth.c
 	${PLEJD_SRC}/device_map.c
+	${PLEJD_SRC}/plejd_bridge.c
 	${PLEJD_SRC}/plejd_thermostat.c
 	${PLEJD_SRC}/plejd_uuids.c
 )

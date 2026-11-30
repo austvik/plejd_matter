@@ -79,3 +79,4 @@ vcpkg_installed/
 Testing/
 .cache/
 twister-out*/
+__pycache__/

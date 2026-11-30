@@ -144,10 +144,13 @@ target_sources(app PRIVATE
 	src/device_map.c
 	src/discovery.c
 	src/main.c
+	src/plejd_bridge.c
+	src/plejd_matter_endpoints.cpp
 	src/plejd_matter.cpp
 	src/plejd_thermostat.c
 	src/monitor.c
 	src/plejd_crypto.c
+	src/plejd_state.c
 	src/plejd_uuids.c
 	src/watchdog.c
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_manager.cpp"

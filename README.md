@@ -86,9 +86,20 @@ Unrelated BLE advertisers are ignored.
 `discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
 `auth.c` handles the challenge-response handshake, while `plejd_crypto.c` contains
 LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
-device and room mapping. `monitor.c` handles polling, subscriptions, state
-events, and queued encrypted light and thermostat controls;
-`plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
+device and room mapping. `plejd_state.c` decodes light-level and LastData
+notifications, tracks per-device state and forwards changes to Matter.
+`monitor.c` handles polling, subscriptions, and queued encrypted light and
+thermostat controls;
+`plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
+`plejd_bridge.c` holds its Matter-independent decisions (error mapping, level
+and mode conversion, setpoint limits and mapping validation). The Matter
+device classes live in `plejd_light_device.h`, `plejd_scene_device.h` and
+`plejd_thermostat_device.h`, and their endpoint definitions in
+`plejd_matter_endpoints.h/.cpp`. Their providers live in
+`plejd_light_provider.h`, `plejd_scene_provider.h` and
+`plejd_thermostat_provider.h`. `plejd_matter_updates.h` schedules and routes
+state updates to those providers. Groups and thermostat commands are handled
+in `plejd_groups_handler.h` and `plejd_thermostat_handler.h`.
 `watchdog.c` runs a hardware-backed task watchdog (30 s timeout) that resets
 the SoC if the system work queue or the Matter thread stops responding.
 `main.c` initializes the crypto module and starts the Matter event loop. The
@@ -99,8 +110,14 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: the decoders and GATT handling in `monitor.c`
-  and `plejd_matter.cpp` are not covered yet.
+- Add more firmware unit tests: endpoint creation and startup glue left in
+  `plejd_matter.cpp` need the Matter stack and are not unit tested.
+- Add fuzz testing of the parsers that handle untrusted input, such as
+  `plejd_state_handle_lightlevel`, `plejd_state_handle_lastdata` and the
+  thermostat decoder, for example with Zephyr's libFuzzer support on
+  `native_sim`.
+- Go through the firmware logs and clean them up: review levels, remove noise
+  and make messages consistent.
 
 ## Home Assistant diagnostics
 
@@ -180,7 +197,13 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 ```
 
 Only sources compiled into the test app are listed, so files that have no
-tests yet (`monitor.c`, `plejd_matter.cpp`, ...) do not show up as 0 %.
+tests (`plejd_matter.cpp`, `main.c`) do not show up as 0 %.
+
+The Matter device classes and providers are tested against stubs in
+`tests/unit/stubs/` for the bridge and Matter interfaces, because the real
+Matter headers need a full C++ standard library that the `native_sim` test
+build does not have. The cluster and attribute IDs and cluster enums are the
+real Matter headers.
 
 ## Testing with chip-tool
 
