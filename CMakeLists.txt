@@ -2,6 +2,37 @@ cmake_minimum_required(VERSION 3.20.0)
 
 set(EXTRA_DTC_OVERLAY_FILE "${CMAKE_CURRENT_SOURCE_DIR}/app.overlay")
 
+find_program(PLEJD_GIT_EXECUTABLE git REQUIRED)
+set(PLEJD_NRF_MATTER_PATCH
+	"${CMAKE_CURRENT_SOURCE_DIR}/patches/nrf-matter-basic-information.patch")
+execute_process(
+	COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+		apply --check "${PLEJD_NRF_MATTER_PATCH}"
+	RESULT_VARIABLE PLEJD_NRF_PATCH_CHECK_RESULT
+)
+if(PLEJD_NRF_PATCH_CHECK_RESULT EQUAL 0)
+	execute_process(
+		COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+			apply "${PLEJD_NRF_MATTER_PATCH}"
+		RESULT_VARIABLE PLEJD_NRF_PATCH_RESULT
+		ERROR_VARIABLE PLEJD_NRF_PATCH_ERROR
+	)
+	if(NOT PLEJD_NRF_PATCH_RESULT EQUAL 0)
+		message(FATAL_ERROR
+			"Could not apply the Plejd Matter bridge patch: ${PLEJD_NRF_PATCH_ERROR}")
+	endif()
+else()
+	execute_process(
+		COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+			apply --reverse --check "${PLEJD_NRF_MATTER_PATCH}"
+		RESULT_VARIABLE PLEJD_NRF_PATCH_REVERSE_CHECK_RESULT
+	)
+	if(NOT PLEJD_NRF_PATCH_REVERSE_CHECK_RESULT EQUAL 0)
+		message(FATAL_ERROR
+			"The NCS submodule does not match the Plejd Matter bridge patch.")
+	endif()
+endif()
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -29,6 +60,18 @@ set(PLEJD_DIMMABLE_LIGHT_ZAP_FILE
 	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/light_bulb/src/default_zap/light_bulb.zap")
 set(PLEJD_DIMMABLE_LIGHT_MATTER_FILE
 	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/light_bulb/src/default_zap/light_bulb.matter")
+set(PLEJD_TUNABLE_WHITE_LIGHT_ZAP_FILE
+	"${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/examples/chef/devices/rootnode_colortemperaturelight_hbUnzYVeyn.zap")
+set(PLEJD_TUNABLE_WHITE_LIGHT_MATTER_FILE
+	"${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/examples/chef/devices/rootnode_colortemperaturelight_hbUnzYVeyn.matter")
+set(PLEJD_THERMOSTAT_ZAP_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/thermostat/src/default_zap/thermostat.zap")
+set(PLEJD_THERMOSTAT_MATTER_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/thermostat/src/default_zap/thermostat.matter")
+set(PLEJD_TEMPERATURE_SENSOR_ZAP_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/temperature_sensor/src/default_zap/temperature_sensor.zap")
+set(PLEJD_TEMPERATURE_SENSOR_MATTER_FILE
+	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/temperature_sensor/src/default_zap/temperature_sensor.matter")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PLEJD_ENV_FILE}"
@@ -38,7 +81,13 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PLEJD_BRIDGE_ZAP_FILE}"
 	"${PLEJD_BRIDGE_MATTER_FILE}"
 	"${PLEJD_DIMMABLE_LIGHT_ZAP_FILE}"
-	"${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}")
+	"${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}"
+	"${PLEJD_TUNABLE_WHITE_LIGHT_ZAP_FILE}"
+	"${PLEJD_TUNABLE_WHITE_LIGHT_MATTER_FILE}"
+	"${PLEJD_THERMOSTAT_ZAP_FILE}"
+	"${PLEJD_THERMOSTAT_MATTER_FILE}"
+	"${PLEJD_TEMPERATURE_SENSOR_ZAP_FILE}"
+	"${PLEJD_TEMPERATURE_SENSOR_MATTER_FILE}")
 
 file(MAKE_DIRECTORY "${PLEJD_GENERATED_DIR}")
 execute_process(
@@ -46,9 +95,15 @@ execute_process(
 		"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_plejd_zap.py"
 		--bridge-zap "${PLEJD_BRIDGE_ZAP_FILE}"
 		--dimmable-light-zap "${PLEJD_DIMMABLE_LIGHT_ZAP_FILE}"
+		--tunable-white-light-zap "${PLEJD_TUNABLE_WHITE_LIGHT_ZAP_FILE}"
+		--thermostat-zap "${PLEJD_THERMOSTAT_ZAP_FILE}"
+		--temperature-sensor-zap "${PLEJD_TEMPERATURE_SENSOR_ZAP_FILE}"
 		--output "${PLEJD_ZAP_FILE}"
 		--bridge-matter "${PLEJD_BRIDGE_MATTER_FILE}"
 		--dimmable-light-matter "${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}"
+		--tunable-white-light-matter "${PLEJD_TUNABLE_WHITE_LIGHT_MATTER_FILE}"
+		--thermostat-matter "${PLEJD_THERMOSTAT_MATTER_FILE}"
+		--temperature-sensor-matter "${PLEJD_TEMPERATURE_SENSOR_MATTER_FILE}"
 		--output-matter "${PLEJD_GENERATED_DIR}/bridge.matter"
 	RESULT_VARIABLE PLEJD_ZAP_RESULT
 	ERROR_VARIABLE PLEJD_ZAP_ERROR
@@ -90,6 +145,7 @@ target_sources(app PRIVATE
 	src/discovery.c
 	src/main.c
 	src/plejd_matter.cpp
+	src/plejd_thermostat.c
 	src/monitor.c
 	src/plejd.c
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_manager.cpp"

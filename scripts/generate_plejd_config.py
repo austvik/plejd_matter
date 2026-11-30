@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 
@@ -27,27 +28,103 @@ def c_string(value):
     return json.dumps(value, ensure_ascii=True)
 
 
-def output_addresses(data, device_id):
+def parse_int(value):
+    if isinstance(value, str):
+        try:
+            return int(value, 0)
+        except ValueError:
+            return int(value, 10)
+    return int(value)
+
+
+def output_mappings(data, device_id):
     outputs = data.get("outputAddress", {}).get(device_id)
     if isinstance(outputs, dict):
-        values = outputs.values()
+        entries = outputs.items()
     elif isinstance(outputs, list):
-        values = outputs
+        entries = enumerate(outputs)
     elif outputs is not None:
-        values = [outputs]
+        entries = [(0, outputs)]
     else:
         address = data.get("deviceAddress", {}).get(device_id)
-        values = [] if address is None else [address]
+        entries = [] if address is None else [(0, address)]
 
-    addresses = []
-    for value in values:
+    mappings = []
+    for output, value in entries:
         try:
-            address = int(value, 0) if isinstance(value, str) else int(value)
+            output = parse_int(output)
+            address = parse_int(value)
         except (TypeError, ValueError):
             continue
-        if 0 <= address <= 0xFF:
-            addresses.append(address)
-    return addresses
+        if 0 <= output <= 0xFF and 0 <= address <= 0xFF:
+            mappings.append((output, address))
+    return mappings
+
+
+def output_endpoint_ids(data):
+    addresses = set()
+    for device in data.get("devices", []):
+        if not isinstance(device, dict):
+            continue
+        device_id = device.get("deviceId")
+        if device_id:
+            addresses.update(
+                address for _, address in output_mappings(data, device_id)
+            )
+    return {
+        address: 3 + index
+        for index, address in enumerate(sorted(addresses))
+    }
+
+
+def color_temperature_range(settings):
+    color_temperature = settings.get("colorTemperature")
+    if not isinstance(color_temperature, dict):
+        return None
+
+    try:
+        min_kelvin = parse_int(color_temperature["minTemperature"])
+        max_kelvin = parse_int(color_temperature["maxTemperature"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Invalid Plejd color temperature range") from error
+
+    if min_kelvin <= 0 or max_kelvin < min_kelvin:
+        raise ValueError("Invalid Plejd color temperature range")
+
+    min_mireds = round(1_000_000 / max_kelvin)
+    max_mireds = round(1_000_000 / min_kelvin)
+    if min_mireds == 0 or min_mireds >= max_mireds:
+        raise ValueError("Plejd color temperature range is too narrow")
+    return min_mireds, max_mireds
+
+
+def thermostat_temperature_range(settings):
+    climate_settings = settings.get("climateSettings")
+    limits = (
+        climate_settings.get("temperatureLimits")
+        if isinstance(climate_settings, dict)
+        else None
+    )
+    if not isinstance(limits, dict):
+        return 700, 3000
+
+    try:
+        minimum = int(
+            (Decimal(str(limits["minUserInputTemperature"])) * 100).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
+        maximum = int(
+            (Decimal(str(limits["maxUserInputTemperature"])) * 100).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
+    except (KeyError, InvalidOperation, TypeError, ValueError, OverflowError) as error:
+        raise ValueError("Invalid Plejd thermostat temperature limits") from error
+
+    if minimum < -32767 or maximum > 32767 or minimum >= maximum:
+        raise ValueError("Invalid Plejd thermostat temperature limits")
+    return minimum, maximum
 
 
 def device_map(data):
@@ -56,10 +133,21 @@ def device_map(data):
         for room in data.get("rooms", [])
     }
     mapped = {}
+    endpoint_ids = output_endpoint_ids(data)
+    settings_by_output = {}
+    for setting in data.get("outputSettings", []):
+        if not isinstance(setting, dict) or not setting.get("deviceId"):
+            continue
+        try:
+            output = parse_int(setting.get("output", 0))
+        except (TypeError, ValueError):
+            continue
+        settings_by_output[(setting["deviceId"], output)] = setting
 
     for device in data.get("devices", []):
         device_id = device.get("deviceId")
-        if not device_id:
+        name = device.get("title")
+        if not device_id or not name:
             continue
 
         traits = device.get("traits", 0)
@@ -71,16 +159,126 @@ def device_map(data):
         if not isinstance(traits, int):
             raise ValueError(f"Invalid Plejd device traits for {device_id}")
 
-        name = device.get("title") or "Unnamed Plejd device"
         room = rooms.get(device.get("roomId"), "Unassigned")
         dimmable = bool(traits & 0x02)
-        for address in output_addresses(data, device_id):
-            mapped.setdefault(address, (name, room, dimmable))
+        for output, address in output_mappings(data, device_id):
+            setting = settings_by_output.get((device_id, output))
+            temperature_range = None
+            if traits & 0x04 and dimmable:
+                if setting is not None:
+                    temperature_range = color_temperature_range(setting)
+            tunable_white = temperature_range is not None
+            min_mireds, max_mireds = temperature_range or (0, 0)
+            thermostat = bool(traits & 0x20) and not bool(traits & 0x80)
+            min_heat_setpoint, max_heat_setpoint = (
+                thermostat_temperature_range(setting or {})
+                if thermostat
+                else (0, 0)
+            )
+            mapped.setdefault(
+                address,
+                (
+                    name,
+                    room,
+                    dimmable,
+                    tunable_white,
+                    min_mireds,
+                    max_mireds,
+                    thermostat,
+                    min_heat_setpoint,
+                    max_heat_setpoint,
+                    endpoint_ids[address],
+                ),
+            )
 
     return sorted(
-        (address, name, room, dimmable)
-        for address, (name, room, dimmable) in mapped.items()
+        (address, *entry)
+        for address, entry in mapped.items()
     )
+
+
+def scene_map(data, endpoint_base=3):
+    scenes = data.get("scenes", [])
+    scene_indices = data.get("sceneIndex", {})
+    if not isinstance(scenes, list) or not isinstance(scene_indices, dict):
+        raise ValueError("Plejd diagnostics contain invalid scene mappings")
+
+    mapped = []
+    seen_ids = set()
+    seen_indices = set()
+    for scene in scenes:
+        if not isinstance(scene, dict) or scene.get("hiddenFromSceneList", False):
+            continue
+
+        scene_id = scene.get("sceneId")
+        if not isinstance(scene_id, str) or not scene_id:
+            raise ValueError("Plejd diagnostics contain a scene without an ID")
+        if scene_id not in scene_indices:
+            raise ValueError("Plejd diagnostics contain a scene without an index")
+        try:
+            index = parse_int(scene_indices[scene_id])
+        except (TypeError, ValueError) as error:
+            raise ValueError("Plejd diagnostics contain an invalid scene index") from error
+        if not 0 <= index <= 0xFF:
+            raise ValueError("Plejd scene index is out of range")
+        if scene_id in seen_ids or index in seen_indices:
+            raise ValueError("Plejd diagnostics contain duplicate scene mappings")
+
+        name = scene.get("title") or "Unnamed Plejd scene"
+        mapped.append((index, scene_id, name))
+        seen_ids.add(scene_id)
+        seen_indices.add(index)
+
+    return [
+        (index, scene_id, name, endpoint_base + position)
+        for position, (index, scene_id, name) in enumerate(sorted(mapped))
+    ]
+
+
+def scene_button_map(data):
+    input_settings = data.get("inputSettings", [])
+    input_addresses = data.get("inputAddress", {})
+    if not isinstance(input_settings, list) or not isinstance(input_addresses, dict):
+        raise ValueError("Plejd diagnostics contain invalid input mappings")
+
+    scene_indices = {
+        scene_id: index
+        for index, scene_id, _, _ in scene_map(data, endpoint_base=0)
+    }
+    mapped = {}
+    for setting in input_settings:
+        if not isinstance(setting, dict):
+            continue
+
+        scene_id = setting.get("doubleClick")
+        if not isinstance(scene_id, str) or scene_id not in scene_indices:
+            continue
+
+        device_id = setting.get("deviceId")
+        try:
+            button = parse_int(setting.get("input"))
+            address_map = input_addresses[device_id]
+            if not isinstance(address_map, dict):
+                raise TypeError("input address mapping must be an object")
+            address = parse_int(address_map[str(button)])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(
+                "Plejd diagnostics contain an invalid scene-button mapping"
+            ) from error
+
+        if not 0 <= button <= 0xFF or not 0 <= address <= 0xFF:
+            raise ValueError("Plejd scene-button address or button is out of range")
+
+        key = (address, button)
+        scene_index = scene_indices[scene_id]
+        if key in mapped and mapped[key] != scene_index:
+            raise ValueError("Plejd button maps to multiple scenes")
+        mapped[key] = scene_index
+
+    return [
+        (address, button, scene_index)
+        for (address, button), scene_index in sorted(mapped.items())
+    ]
 
 
 def generate_config(env_path, diagnostics_path, config_header, config_source,
@@ -96,6 +294,8 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         raise ValueError("Plejd diagnostics must contain a data object")
 
     mappings = device_map(data)
+    scenes = scene_map(data, 3 + len(output_endpoint_ids(data)))
+    scene_buttons = scene_button_map(data)
     if not mappings:
         raise ValueError("Plejd diagnostics contain no output address mappings")
 
@@ -122,11 +322,50 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         f"#define PLEJD_DEVICE_MAP_COUNT {len(mappings)}",
         "static const struct plejd_device_map_entry plejd_device_map[] = {",
     ]
-    for address, name, room, dimmable in mappings:
+    for (
+        address,
+        name,
+        room,
+        dimmable,
+        tunable_white,
+        min_mireds,
+        max_mireds,
+        thermostat,
+        min_heat_setpoint,
+        max_heat_setpoint,
+        endpoint_id,
+    ) in mappings:
         map_lines.append(
             f"\t{{ {address}, {c_string(name)}, {c_string(room)}, "
-            f"{1 if dimmable else 0} }},"
+            f"{1 if dimmable else 0}, {1 if tunable_white else 0}, "
+            f"{min_mireds}, {max_mireds}, {1 if thermostat else 0}, "
+            f"{min_heat_setpoint}, {max_heat_setpoint}, {endpoint_id} }},"
         )
+    map_lines.extend(["};", ""])
+    map_lines.extend([
+        f"#define PLEJD_SCENE_MAP_COUNT {len(scenes)}",
+        "static const struct plejd_scene_map_entry plejd_scene_map[] = {",
+    ])
+    if scenes:
+        map_lines.extend(
+            f"\t{{ {index}, {c_string(scene_id)}, {c_string(name)}, {endpoint_id} }},"
+            for index, scene_id, name, endpoint_id in scenes
+        )
+    else:
+        map_lines.append('\t{ 0, "", "", 3 },')
+    map_lines.extend(["};", ""])
+    map_lines.extend([
+        f"#define PLEJD_SCENE_BUTTON_MAP_COUNT {len(scene_buttons)}",
+        "static const struct plejd_scene_button_map_entry "
+        "plejd_scene_button_map[] = {",
+    ])
+    if scene_buttons:
+        map_lines.extend(
+            f"\t{{ {address}, {button}, {scene_index} }},"
+            for address, button, scene_index in scene_buttons
+        )
+    else:
+        map_lines.append("\t{ 0, 0, 0 },")
     map_lines.extend(["};", ""])
 
     for output_path, lines in (
