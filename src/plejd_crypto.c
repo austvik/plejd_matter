@@ -4,8 +4,8 @@
 #include <psa/crypto.h>
 #include <zephyr/logging/log.h>
 
-#include "plejd.h"
 #include "plejd_config.h"
+#include "plejd_crypto.h"
 
 LOG_MODULE_REGISTER(plejd_crypto, LOG_LEVEL_INF);
 

@@ -8,6 +8,7 @@
 
 #include "auth.h"
 #include "plejd.h"
+#include "plejd_crypto.h"
 #include "plejd_config.h"
 
 LOG_MODULE_REGISTER(plejd_auth, LOG_LEVEL_INF);

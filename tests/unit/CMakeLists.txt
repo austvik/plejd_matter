@@ -14,6 +14,10 @@ target_sources(app PRIVATE
 	src/device_map_test.cpp
 	src/discovery_test.cpp
 	src/discovery_access.c
+	src/plejd_crypto_test.cpp
+	src/plejd_crypto_access.c
+	src/watchdog_test.cpp
+	src/watchdog_access.c
 	src/thermostat_test.cpp
 	${PLEJD_SRC}/auth.c
 	${PLEJD_SRC}/device_map.c
@@ -21,5 +25,7 @@ target_sources(app PRIVATE
 	${PLEJD_SRC}/plejd_uuids.c
 )
 
-# Lets tests force psa_hash_compute() to fail.
+# Lets tests force PSA calls to fail.
 zephyr_ld_options(-Wl,--wrap=psa_hash_compute)
+zephyr_ld_options(-Wl,--wrap=psa_import_key)
+zephyr_ld_options(-Wl,--wrap=psa_cipher_encrypt)

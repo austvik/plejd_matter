@@ -84,8 +84,8 @@ Unrelated BLE advertisers are ignored.
 ## Firmware modules
 
 `discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
-`auth.c` handles the challenge-response handshake, while `plejd.c` contains
-Plejd UUIDs and LastData cryptography. `device_map.c` exposes the generated
+`auth.c` handles the challenge-response handshake, while `plejd_crypto.c` contains
+LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
 device and room mapping. `monitor.c` handles polling, subscriptions, state
 events, and queued encrypted light and thermostat controls;
 `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
@@ -99,8 +99,8 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: `plejd.c` crypto and the decoders in
-  `monitor.c` are not covered yet.
+- Add more firmware unit tests: the decoders and GATT handling in `monitor.c`
+  and `plejd_matter.cpp` are not covered yet.
 
 ## Home Assistant diagnostics
 
@@ -180,7 +180,7 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 ```
 
 Only sources compiled into the test app are listed, so files that have no
-tests yet (`monitor.c`, `plejd.c`, ...) do not show up as 0 %.
+tests yet (`monitor.c`, `plejd_matter.cpp`, ...) do not show up as 0 %.
 
 ## Testing with chip-tool
 
