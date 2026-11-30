@@ -10,10 +10,7 @@
 
 #include <app-common/zap-generated/ids/Clusters.h>
 #include <app/server/Server.h>
-#include <app/CommandHandlerInterface.h>
-#include <app/CommandHandlerInterfaceRegistry.h>
 #include <app/clusters/color-control-server/color-control-server.h>
-#include <app/clusters/identify-server/CodegenIntegration.h>
 #include <app/clusters/level-control/level-control.h>
 #include <app/util/attribute-storage.h>
 #include <protocols/interaction_model/StatusCode.h>
@@ -36,6 +33,10 @@
 
 LOG_MODULE_REGISTER(app, CONFIG_CHIP_APP_LOG_LEVEL);
 
+#include "plejd_groups_handler.h"
+#include "plejd_matter_updates.h"
+#include "plejd_thermostat_handler.h"
+
 extern void emberAfLevelControlClusterServerInitCallback(chip::EndpointId endpoint);
 extern void emberAfColorControlClusterServerInitCallback(chip::EndpointId endpoint);
 
@@ -50,492 +51,13 @@ constexpr chip::EndpointId kAggregatorEndpointId = 1;
 constexpr size_t kAddressCount = 256;
 
 constexpr size_t kSceneIndexCount = 256;
-constexpr uint32_t kScenePulseDurationMs = 1000;
 
 void ScenePulseResetHandler(struct k_work *work);
-
-CHIP_ERROR MapMonitorError(int error)
-{
-	switch (plejd_bridge_map_monitor_error(error)) {
-	case PLEJD_BRIDGE_OK:
-		return CHIP_NO_ERROR;
-	case PLEJD_BRIDGE_ERR_INCORRECT_STATE:
-		return CHIP_ERROR_INCORRECT_STATE;
-	case PLEJD_BRIDGE_ERR_UNSUPPORTED:
-		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-	case PLEJD_BRIDGE_ERR_NOT_FOUND:
-		return CHIP_ERROR_NOT_FOUND;
-	case PLEJD_BRIDGE_ERR_NO_MEMORY:
-		return CHIP_ERROR_NO_MEMORY;
-	case PLEJD_BRIDGE_ERR_INVALID_ARGUMENT:
-		return CHIP_ERROR_INVALID_ARGUMENT;
-	default:
-		return CHIP_ERROR_INTERNAL;
-	}
-}
-
-class PlejdGroupsCommandHandler final : public chip::app::CommandHandlerInterface {
-public:
-	explicit PlejdGroupsCommandHandler(chip::EndpointId endpointId)
-		: CommandHandlerInterface(chip::MakeOptional(endpointId), Groups::Id)
-	{
-	}
-
-	CHIP_ERROR Init()
-	{
-		return chip::app::CommandHandlerInterfaceRegistry::Instance()
-			.RegisterCommandHandler(this);
-	}
-
-	void InvokeCommand(HandlerContext &ctx) override
-	{
-		using Status = chip::Protocols::InteractionModel::Status;
-
-		HandleCommand<Groups::Commands::AddGroup::DecodableType>(
-			ctx, [](HandlerContext &commandContext, const auto &request) {
-				Groups::Commands::AddGroupResponse::Type response;
-				response.status = chip::to_underlying(Status::ResourceExhausted);
-				response.groupID = request.groupID;
-				commandContext.mCommandHandler.AddResponse(
-					commandContext.mRequestPath, response);
-			});
-		HandleCommand<Groups::Commands::ViewGroup::DecodableType>(
-			ctx, [](HandlerContext &commandContext, const auto &request) {
-				Groups::Commands::ViewGroupResponse::Type response;
-				response.status = chip::to_underlying(Status::NotFound);
-				response.groupID = request.groupID;
-				commandContext.mCommandHandler.AddResponse(
-					commandContext.mRequestPath, response);
-			});
-		HandleCommand<Groups::Commands::GetGroupMembership::DecodableType>(
-			ctx, [](HandlerContext &commandContext, const auto &) {
-				Groups::Commands::GetGroupMembershipResponse::Type response;
-				response.capacity.SetNonNull(0);
-				response.groupList = chip::app::DataModel::List<const chip::GroupId>();
-				commandContext.mCommandHandler.AddResponse(
-					commandContext.mRequestPath, response);
-			});
-		HandleCommand<Groups::Commands::RemoveGroup::DecodableType>(
-			ctx, [](HandlerContext &commandContext, const auto &request) {
-				Groups::Commands::RemoveGroupResponse::Type response;
-				response.status = chip::to_underlying(Status::NotFound);
-				response.groupID = request.groupID;
-				commandContext.mCommandHandler.AddResponse(
-					commandContext.mRequestPath, response);
-			});
-		HandleCommand<Groups::Commands::RemoveAllGroups::DecodableType>(
-			ctx, [](HandlerContext &commandContext, const auto &) {
-				commandContext.mCommandHandler.AddStatus(
-					commandContext.mRequestPath, Status::Success);
-			});
-		HandleCommand<Groups::Commands::AddGroupIfIdentifying::DecodableType>(
-			ctx, [](HandlerContext &commandContext, const auto &) {
-				auto *identify = FindIdentifyClusterOnEndpoint(
-					commandContext.mRequestPath.mEndpointId);
-				if (identify != nullptr && identify->GetIdentifyTime() > 0) {
-					commandContext.mCommandHandler.AddStatus(
-						commandContext.mRequestPath,
-						Status::ResourceExhausted);
-				}
-			});
-	}
-};
-
-class PlejdOnOffProvider final : public Nrf::BridgedDeviceDataProvider {
-public:
-	PlejdOnOffProvider(uint8_t address, bool dimmable, bool tunableWhite)
-		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mAddress(address), mDimmable(dimmable),
-		  mTunableWhite(tunableWhite)
-	{
-	}
-
-	void Init() override {}
-
-	void NotifyUpdateState(ClusterId clusterId, AttributeId attributeId, void *data,
-			       size_t dataSize) override
-	{
-		mUpdateAttributeCallback(*this, clusterId, attributeId, data, dataSize);
-	}
-
-	CHIP_ERROR UpdateState(ClusterId clusterId, AttributeId attributeId, uint8_t *buffer) override
-	{
-		if (buffer == nullptr) {
-			return CHIP_ERROR_INVALID_ARGUMENT;
-		}
-		if (clusterId == OnOff::Id &&
-		    attributeId == OnOff::Attributes::OnOff::Id) {
-			const bool on = *buffer != 0U;
-			LOG_INF("Matter->Plejd OnOff request: address=%u on=%u",
-				mAddress, on);
-			const int error = plejd_monitor_write_output(
-				mAddress, on, false, 0);
-			if (error == 0) {
-				mOnOff = on;
-			}
-			return MapMonitorError(error);
-		}
-		if (clusterId == LevelControl::Id &&
-		    attributeId == LevelControl::Attributes::CurrentLevel::Id) {
-			if (!mDimmable) {
-				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-			}
-			const uint8_t matterLevel = *buffer;
-			const uint8_t plejdLevel = plejd_bridge_matter_level_to_plejd(matterLevel);
-			LOG_INF("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
-				mAddress, mOnOff, matterLevel, plejdLevel);
-			return MapMonitorError(plejd_monitor_write_output(
-				mAddress, mOnOff, true, plejdLevel));
-		}
-		if (clusterId == ColorControl::Id &&
-		    attributeId == ColorControl::Attributes::ColorTemperatureMireds::Id) {
-			if (!mTunableWhite) {
-				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-			}
-			uint16_t mireds;
-			std::memcpy(&mireds, buffer, sizeof(mireds));
-			LOG_INF("Matter->Plejd ColorTemperature request: address=%u mireds=%u",
-				mAddress, mireds);
-			return MapMonitorError(
-				plejd_monitor_write_color_temperature(mAddress, mireds));
-		}
-		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-	}
-
-	void SetState(bool on, bool updateLevel, uint8_t level)
-	{
-		if (mOnOff != on) {
-			mOnOff = on;
-			NotifyUpdateState(OnOff::Id, OnOff::Attributes::OnOff::Id,
-					  &mOnOff, sizeof(mOnOff));
-		}
-		if (mDimmable && updateLevel && mLevel != level) {
-			mLevel = level;
-			NotifyUpdateState(LevelControl::Id,
-					  LevelControl::Attributes::CurrentLevel::Id,
-					  &mLevel, sizeof(mLevel));
-		}
-	}
-
-	void SetReachable(bool reachable)
-	{
-		if (mReachable == reachable) {
-			return;
-		}
-		mReachable = reachable;
-		NotifyUpdateState(BridgedDeviceBasicInformation::Id,
-				  BridgedDeviceBasicInformation::Attributes::Reachable::Id,
-				  &mReachable, sizeof(mReachable));
-	}
-
-	void SetColorTemperature(uint16_t mireds)
-	{
-		if (!mTunableWhite) {
-			return;
-		}
-		mColorTemperatureMireds = mireds;
-		NotifyUpdateState(
-			ColorControl::Id,
-			ColorControl::Attributes::ColorTemperatureMireds::Id,
-			&mColorTemperatureMireds, sizeof(mColorTemperatureMireds));
-	}
-
-private:
-	uint8_t mAddress;
-	bool mDimmable;
-	bool mTunableWhite;
-	bool mOnOff{ false };
-	uint8_t mLevel{ 254 };
-	uint16_t mColorTemperatureMireds{ 250 };
-	bool mReachable{ true };
-};
-
-class PlejdSceneProvider final : public Nrf::BridgedDeviceDataProvider {
-public:
-	explicit PlejdSceneProvider(uint8_t sceneIndex)
-		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mSceneIndex(sceneIndex)
-	{
-		k_work_init_delayable(&mPulseResetWork, ScenePulseResetHandler);
-	}
-
-	void Init() override {}
-
-	void NotifyUpdateState(ClusterId clusterId, AttributeId attributeId,
-			       void *data, size_t dataSize) override
-	{
-		mUpdateAttributeCallback(*this, clusterId, attributeId, data,
-					 dataSize);
-	}
-
-	CHIP_ERROR UpdateState(ClusterId clusterId, AttributeId attributeId,
-			       uint8_t *buffer) override
-	{
-		if (buffer == nullptr || clusterId != OnOff::Id ||
-		    attributeId != OnOff::Attributes::OnOff::Id) {
-			return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-		}
-
-		const bool active = *buffer != 0U;
-		if (active) {
-			LOG_INF("Matter->Plejd scene request: index=%u", mSceneIndex);
-			const int error =
-				plejd_monitor_activate_scene(mSceneIndex);
-			if (error != 0) {
-				return MapMonitorError(error);
-			}
-		}
-		SetState(active);
-		return CHIP_NO_ERROR;
-	}
-
-	void SetState(bool active)
-	{
-		if (mOnOff != active) {
-			mOnOff = active;
-			NotifyUpdateState(OnOff::Id, OnOff::Attributes::OnOff::Id,
-					  &mOnOff, sizeof(mOnOff));
-		}
-		if (active) {
-			(void)k_work_reschedule(&mPulseResetWork,
-						K_MSEC(kScenePulseDurationMs));
-		} else {
-			(void)k_work_cancel_delayable(&mPulseResetWork);
-		}
-	}
-
-	void SetReachable(bool reachable)
-	{
-		if (mReachable == reachable) {
-			return;
-		}
-		mReachable = reachable;
-		NotifyUpdateState(
-			BridgedDeviceBasicInformation::Id,
-			BridgedDeviceBasicInformation::Attributes::Reachable::Id,
-			&mReachable, sizeof(mReachable));
-	}
-
-	bool OwnsPulseResetWork(const struct k_work_delayable *work) const
-	{
-		return &mPulseResetWork == work;
-	}
-
-	void HandlePulseReset()
-	{
-		plejd_matter_update_scene(mSceneIndex, false);
-	}
-
-private:
-	uint8_t mSceneIndex;
-	bool mOnOff{ false };
-	bool mReachable{ true };
-	struct k_work_delayable mPulseResetWork;
-};
-
-class PlejdThermostatProvider final : public Nrf::BridgedDeviceDataProvider {
-public:
-	PlejdThermostatProvider(uint8_t address, int16_t minSetpointCenti,
-				int16_t maxSetpointCenti)
-		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mAddress(address), mMinSetpointCenti(minSetpointCenti),
-		  mMaxSetpointCenti(maxSetpointCenti),
-		  mHeatingSetpointCenti(plejd_bridge_initial_setpoint(
-			  minSetpointCenti, maxSetpointCenti))
-	{
-	}
-
-	void Init() override {}
-
-	void NotifyUpdateState(ClusterId clusterId, AttributeId attributeId,
-			       void *data, size_t dataSize) override
-	{
-		mUpdateAttributeCallback(*this, clusterId, attributeId, data, dataSize);
-	}
-
-	CHIP_ERROR UpdateState(ClusterId clusterId, AttributeId attributeId,
-			       uint8_t *buffer) override
-	{
-		if (buffer == nullptr) {
-			return CHIP_ERROR_INVALID_ARGUMENT;
-		}
-		if (clusterId == Thermostat::Id &&
-		    attributeId == Thermostat::Attributes::OccupiedHeatingSetpoint::Id) {
-			int16_t setpointCenti;
-			std::memcpy(&setpointCenti, buffer, sizeof(setpointCenti));
-			return SetHeatingSetpoint(setpointCenti);
-		}
-		if (clusterId == Thermostat::Id &&
-		    attributeId == Thermostat::Attributes::SystemMode::Id) {
-			const int plejdMode = plejd_bridge_matter_mode_to_plejd(*buffer);
-			if (plejdMode < 0) {
-				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-			}
-			return SetPlejdMode(static_cast<uint8_t>(plejdMode));
-		}
-		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-	}
-
-	void SetState(int16_t localTemperatureCenti, bool localTemperatureKnown,
-		      int16_t heatingSetpointCenti, uint8_t plejdMode,
-		      bool heatingKnown, bool heating)
-	{
-		const int16_t reportedTemperature = localTemperatureKnown ?
-			localTemperatureCenti : INT16_MIN;
-		if (mLocalTemperatureCenti != reportedTemperature) {
-			mLocalTemperatureCenti = reportedTemperature;
-			NotifyUpdateState(Thermostat::Id,
-					  Thermostat::Attributes::LocalTemperature::Id,
-					  &mLocalTemperatureCenti,
-					  sizeof(mLocalTemperatureCenti));
-			NotifyUpdateState(
-				TemperatureMeasurement::Id,
-				TemperatureMeasurement::Attributes::MeasuredValue::Id,
-				&mLocalTemperatureCenti, sizeof(mLocalTemperatureCenti));
-		}
-		if (mHeatingSetpointCenti != heatingSetpointCenti) {
-			mHeatingSetpointCenti = heatingSetpointCenti;
-			NotifyUpdateState(
-				Thermostat::Id,
-				Thermostat::Attributes::OccupiedHeatingSetpoint::Id,
-				&mHeatingSetpointCenti, sizeof(mHeatingSetpointCenti));
-		}
-
-		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
-			plejd_bridge_plejd_mode_to_matter(plejdMode));
-		if (mSystemMode != systemMode) {
-			mSystemMode = systemMode;
-			NotifyUpdateState(Thermostat::Id,
-					  Thermostat::Attributes::SystemMode::Id,
-					  &mSystemMode, sizeof(mSystemMode));
-		}
-		if (heatingKnown) {
-			chip::BitMask<Thermostat::RelayStateBitmap> runningState;
-			if (heating) {
-				runningState.Set(Thermostat::RelayStateBitmap::kHeat);
-			}
-			if (mRunningState.Raw() != runningState.Raw()) {
-				mRunningState = runningState;
-				NotifyUpdateState(
-					Thermostat::Id,
-					Thermostat::Attributes::ThermostatRunningState::Id,
-					&mRunningState, sizeof(mRunningState));
-			}
-		}
-	}
-
-	void SetReachable(bool reachable)
-	{
-		if (mReachable == reachable) {
-			return;
-		}
-		mReachable = reachable;
-		NotifyUpdateState(
-			BridgedDeviceBasicInformation::Id,
-			BridgedDeviceBasicInformation::Attributes::Reachable::Id,
-			&mReachable, sizeof(mReachable));
-	}
-
-	chip::Protocols::InteractionModel::Status AdjustSetpoint(int8_t amount)
-	{
-		const int16_t setpoint = plejd_bridge_adjust_setpoint(
-			mHeatingSetpointCenti, amount, mMinSetpointCenti,
-			mMaxSetpointCenti);
-		return SetHeatingSetpoint(setpoint) ==
-			       CHIP_NO_ERROR ?
-			chip::Protocols::InteractionModel::Status::Success :
-			chip::Protocols::InteractionModel::Status::Failure;
-	}
-
-private:
-	CHIP_ERROR SetHeatingSetpoint(int16_t setpointCenti)
-	{
-		if (!plejd_bridge_setpoint_in_range(setpointCenti, mMinSetpointCenti,
-						    mMaxSetpointCenti)) {
-			return CHIP_ERROR_INVALID_ARGUMENT;
-		}
-		const int error = plejd_monitor_write_thermostat_setpoint(
-			mAddress, setpointCenti);
-		if (error != 0) {
-			return MapMonitorError(error);
-		}
-		if (mHeatingSetpointCenti != setpointCenti) {
-			mHeatingSetpointCenti = setpointCenti;
-			NotifyUpdateState(
-				Thermostat::Id,
-				Thermostat::Attributes::OccupiedHeatingSetpoint::Id,
-				&mHeatingSetpointCenti, sizeof(mHeatingSetpointCenti));
-		}
-		return CHIP_NO_ERROR;
-	}
-
-	CHIP_ERROR SetPlejdMode(uint8_t mode)
-	{
-		const int error = plejd_monitor_write_thermostat_mode(mAddress, mode);
-		if (error != 0) {
-			return MapMonitorError(error);
-		}
-		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
-			plejd_bridge_plejd_mode_to_matter(mode));
-		if (mSystemMode != systemMode) {
-			mSystemMode = systemMode;
-			NotifyUpdateState(Thermostat::Id,
-					  Thermostat::Attributes::SystemMode::Id,
-					  &mSystemMode, sizeof(mSystemMode));
-		}
-		return CHIP_NO_ERROR;
-	}
-
-	uint8_t mAddress;
-	int16_t mMinSetpointCenti;
-	int16_t mMaxSetpointCenti;
-	int16_t mLocalTemperatureCenti{ INT16_MIN };
-	int16_t mHeatingSetpointCenti;
-	Thermostat::SystemModeEnum mSystemMode{
-		Thermostat::SystemModeEnum::kHeat
-	};
-	chip::BitMask<Thermostat::RelayStateBitmap> mRunningState{};
-	bool mReachable{ true };
-};
-
-class PlejdThermostatCommandHandler final :
-	public chip::app::CommandHandlerInterface {
-public:
-	PlejdThermostatCommandHandler(chip::EndpointId endpointId,
-				      PlejdThermostatProvider *provider)
-		: CommandHandlerInterface(chip::MakeOptional(endpointId),
-					  Thermostat::Id),
-		  mProvider(provider)
-	{
-	}
-
-	CHIP_ERROR Init()
-	{
-		return chip::app::CommandHandlerInterfaceRegistry::Instance()
-			.RegisterCommandHandler(this);
-	}
-
-	void InvokeCommand(HandlerContext &ctx) override
-	{
-		HandleCommand<Thermostat::Commands::SetpointRaiseLower::DecodableType>(
-			ctx, [this](HandlerContext &commandContext,
-				    const auto &request) {
-				auto status =
-					request.mode == Thermostat::SetpointRaiseLowerModeEnum::kHeat ?
-					mProvider->AdjustSetpoint(request.amount) :
-					chip::Protocols::InteractionModel::Status::UnsupportedCommand;
-				commandContext.mCommandHandler.AddStatus(
-					commandContext.mRequestPath, status);
-			});
-	}
-
-private:
-	PlejdThermostatProvider *mProvider;
-};
 
 PlejdOnOffProvider *sProviders[kAddressCount]{};
 PlejdThermostatProvider *sThermostatProviders[kAddressCount]{};
 PlejdSceneProvider *sSceneProviders[kSceneIndexCount]{};
+UpdateRouter sUpdateRouter(sProviders, sThermostatProviders, sSceneProviders);
 PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
 PlejdThermostatCommandHandler *sThermostatCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
@@ -546,96 +68,9 @@ bool sPlejdDiscoveryStarted = false;
 void ScenePulseResetHandler(struct k_work *work)
 {
 	auto *delayable = k_work_delayable_from_work(work);
-	for (auto *provider : sSceneProviders) {
-		if (provider != nullptr &&
-		    provider->OwnsPulseResetWork(delayable)) {
-			provider->HandlePulseReset();
-			return;
-		}
+	if (!sUpdateRouter.HandleScenePulseReset(delayable)) {
+		LOG_ERR("Scene pulse timer has no Matter provider");
 	}
-	LOG_ERR("Scene pulse timer has no Matter provider");
-}
-
-struct OutputUpdate {
-	uint8_t address;
-	bool on;
-	uint8_t level;
-	bool updateLevel;
-	bool updateReachability;
-	bool reachable;
-	bool updateColorTemperature;
-	uint16_t colorTemperatureMireds;
-	bool updateThermostat;
-	int16_t localTemperatureCenti;
-	bool localTemperatureKnown;
-	int16_t heatingSetpointCenti;
-	uint8_t thermostatMode;
-	bool heatingKnown;
-	bool heating;
-	bool updateScene;
-	uint8_t sceneIndex;
-	bool sceneActive;
-};
-
-void ApplyUpdate(intptr_t context)
-{
-	auto *update = reinterpret_cast<OutputUpdate *>(context);
-	if (update->updateReachability) {
-		for (auto *provider : sProviders) {
-			if (provider != nullptr) {
-				provider->SetReachable(update->reachable);
-			}
-		}
-		for (auto *provider : sThermostatProviders) {
-			if (provider != nullptr) {
-				provider->SetReachable(update->reachable);
-			}
-		}
-		for (auto *provider : sSceneProviders) {
-			if (provider != nullptr) {
-				provider->SetReachable(update->reachable);
-			}
-		}
-	} else if (update->updateScene) {
-		if (sSceneProviders[update->sceneIndex] != nullptr) {
-			sSceneProviders[update->sceneIndex]->SetState(
-				update->sceneActive);
-		}
-	} else if (update->updateThermostat &&
-		   sThermostatProviders[update->address] != nullptr) {
-		sThermostatProviders[update->address]->SetState(
-			update->localTemperatureCenti, update->localTemperatureKnown,
-			update->heatingSetpointCenti, update->thermostatMode,
-			update->heatingKnown, update->heating);
-	} else if (sProviders[update->address] != nullptr) {
-		sProviders[update->address]->SetState(update->on,
-						      update->updateLevel,
-						      update->level);
-		if (update->updateColorTemperature) {
-			sProviders[update->address]->SetColorTemperature(
-				update->colorTemperatureMireds);
-		}
-	}
-
-	chip::Platform::Delete(update);
-}
-
-int ScheduleUpdate(const OutputUpdate &update)
-{
-	auto *context = chip::Platform::New<OutputUpdate>(update);
-	if (context == nullptr) {
-		LOG_ERR("Matter state update allocation failed");
-		return -ENOMEM;
-	}
-
-	CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
-		ApplyUpdate, reinterpret_cast<intptr_t>(context));
-	if (err != CHIP_NO_ERROR) {
-		chip::Platform::Delete(context);
-		LOG_ERR("Matter state update scheduling failed: %" CHIP_ERROR_FORMAT, err.Format());
-		return -EIO;
-	}
-	return 0;
 }
 
 CHIP_ERROR AddMappedDevices()
@@ -801,7 +236,8 @@ CHIP_ERROR AddMappedDevices()
 		auto *sceneDevice = chip::Platform::New<PlejdSceneDevice>(
 			uniqueId, nodeLabel);
 		auto *sceneProvider =
-			chip::Platform::New<PlejdSceneProvider>(scene->index);
+			chip::Platform::New<PlejdSceneProvider>(scene->index,
+						       ScenePulseResetHandler);
 		if (sceneDevice == nullptr || sceneProvider == nullptr ||
 		    !sceneDevice->IsReady()) {
 			chip::Platform::Delete(sceneDevice);
@@ -940,14 +376,14 @@ extern "C" void plejd_matter_heartbeat(void)
 extern "C" void plejd_matter_update_output(uint8_t address, bool on,
 					   uint8_t level, bool update_level)
 {
-	(void)ScheduleUpdate(OutputUpdate{ address, on, level, update_level,
+	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ address, on, level, update_level,
 					   false, false });
 }
 
 extern "C" void plejd_matter_update_color_temperature(uint8_t address,
 						      uint16_t mireds)
 {
-	(void)ScheduleUpdate(OutputUpdate{ address, false, 0, false, false,
+	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ address, false, 0, false, false,
 					   false, true, mireds });
 }
 
@@ -965,7 +401,7 @@ extern "C" void plejd_matter_update_thermostat(
 	update.thermostatMode = mode;
 	update.heatingKnown = heating_known;
 	update.heating = heating;
-	(void)ScheduleUpdate(update);
+	(void)sUpdateRouter.ScheduleUpdate(update);
 }
 
 extern "C" void plejd_matter_update_scene(uint8_t scene_index, bool active)
@@ -974,11 +410,11 @@ extern "C" void plejd_matter_update_scene(uint8_t scene_index, bool active)
 	update.updateScene = true;
 	update.sceneIndex = scene_index;
 	update.sceneActive = active;
-	(void)ScheduleUpdate(update);
+	(void)sUpdateRouter.ScheduleUpdate(update);
 }
 
 extern "C" void plejd_matter_set_reachable(bool reachable)
 {
-	(void)ScheduleUpdate(OutputUpdate{ 0, false, 0, false, true,
+	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ 0, false, 0, false, true,
 					   reachable });
 }

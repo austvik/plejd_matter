@@ -12,6 +12,7 @@ public:
 
 	constexpr BitMask() = default;
 	constexpr UnderlyingType Raw() const { return mValue; }
+	constexpr void Set(T bit) { mValue |= static_cast<UnderlyingType>(bit); }
 
 private:
 	UnderlyingType mValue = 0;

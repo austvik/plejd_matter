@@ -30,6 +30,8 @@ target_sources(app PRIVATE
 	src/plejd_light_device_test.cpp
 	src/plejd_scene_device_test.cpp
 	src/plejd_thermostat_device_test.cpp
+	src/plejd_provider_test.cpp
+	src/plejd_groups_handler_test.cpp
 	src/auth_test.cpp
 	src/color_temperature_test.cpp
 	src/device_map_test.cpp

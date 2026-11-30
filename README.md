@@ -95,7 +95,11 @@ thermostat controls;
 and mode conversion, setpoint limits and mapping validation). The Matter
 device classes live in `plejd_light_device.h`, `plejd_scene_device.h` and
 `plejd_thermostat_device.h`, and their endpoint definitions in
-`plejd_matter_endpoints.h/.cpp`.
+`plejd_matter_endpoints.h/.cpp`. Their providers live in
+`plejd_light_provider.h`, `plejd_scene_provider.h` and
+`plejd_thermostat_provider.h`. `plejd_matter_updates.h` schedules and routes
+state updates to those providers. Groups and thermostat commands are handled
+in `plejd_groups_handler.h` and `plejd_thermostat_handler.h`.
 `watchdog.c` runs a hardware-backed task watchdog (30 s timeout) that resets
 the SoC if the system work queue or the Matter thread stops responding.
 `main.c` initializes the crypto module and starts the Matter event loop. The
@@ -106,9 +110,8 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: the providers, command handlers and startup
-  glue left in `plejd_matter.cpp` need the Matter stack and are not unit
-  tested.
+- Add more firmware unit tests: endpoint creation and startup glue left in
+  `plejd_matter.cpp` need the Matter stack and are not unit tested.
 - Add fuzz testing of the parsers that handle untrusted input, such as
   `plejd_state_handle_lightlevel`, `plejd_state_handle_lastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on
@@ -196,11 +199,11 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 Only sources compiled into the test app are listed, so files that have no
 tests (`plejd_matter.cpp`, `main.c`) do not show up as 0 %.
 
-The Matter device classes are tested against stubs in `tests/unit/stubs/`
-(the bridged device base class, `CHIP_ERROR`, `BitMask`, the cluster enum
-aggregate and the endpoint types), because the real Matter headers need a full
-C++ standard library that the `native_sim` test build does not have. The
-cluster and attribute IDs and the cluster enums are the real Matter headers.
+The Matter device classes and providers are tested against stubs in
+`tests/unit/stubs/` for the bridge and Matter interfaces, because the real
+Matter headers need a full C++ standard library that the `native_sim` test
+build does not have. The cluster and attribute IDs and cluster enums are the
+real Matter headers.
 
 ## Testing with chip-tool
 
