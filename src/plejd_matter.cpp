@@ -26,6 +26,7 @@
 #include "device_map.h"
 #include "discovery.h"
 #include "monitor.h"
+#include "watchdog.h"
 #include "matter_bridged_device.h"
 
 LOG_MODULE_REGISTER(app, CONFIG_CHIP_APP_LOG_LEVEL);
@@ -1906,6 +1907,15 @@ extern "C" int plejd_matter_start(void)
 
 	while (true) {
 		Nrf::DispatchNextTask();
+	}
+}
+
+extern "C" void plejd_matter_heartbeat(void)
+{
+	CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
+		[](intptr_t) { plejd_watchdog_matter_alive(); }, 0);
+	if (err != CHIP_NO_ERROR) {
+		LOG_WRN("Matter heartbeat scheduling failed: %" CHIP_ERROR_FORMAT, err.Format());
 	}
 }
 

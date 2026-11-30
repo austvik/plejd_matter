@@ -89,14 +89,14 @@ Plejd UUIDs and LastData cryptography. `device_map.c` exposes the generated
 device and room mapping. `monitor.c` handles polling, subscriptions, state
 events, and queued encrypted light and thermostat controls;
 `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints.
+`watchdog.c` runs a hardware-backed task watchdog (30 s timeout) that resets
+the SoC if the system work queue or the Matter thread stops responding.
 `main.c` initializes the crypto module and starts the Matter event loop. The
 build generates the crypto key and device map as separate files from local
 configuration.
 
 ## Backlog
 
-- Add watchdog support to recover from firmware hangs.
-- Verify that Plejd-button scene activations are reported to Matter/Apple Home.
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests; focused decoder, configuration, and Matter

@@ -19,6 +19,7 @@ void plejd_matter_update_thermostat(uint8_t address,
 				    bool heating);
 void plejd_matter_update_scene(uint8_t scene_index, bool active);
 void plejd_matter_set_reachable(bool reachable);
+void plejd_matter_heartbeat(void);
 
 #ifdef __cplusplus
 }
