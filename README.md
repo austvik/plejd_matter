@@ -84,7 +84,7 @@ Unrelated BLE advertisers are ignored.
 ## Firmware modules
 
 `discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
-`auth.c` handles the challenge-response handshake, while `plejd_crypto.c` contains
+`plejd/auth.cpp` handles the challenge-response handshake, while `plejd_crypto.c` contains
 LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
 device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
@@ -110,6 +110,8 @@ configuration.
 ## Backlog
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
+- Upgrade firmware and unit tests to C++23 when SDK and dependency compatibility
+  permits, using designated initializers where appropriate.
 - Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests: endpoint creation and startup glue left in
   `plejd_matter.cpp` need the Matter stack and are not unit tested.

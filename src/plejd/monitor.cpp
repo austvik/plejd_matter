@@ -1019,8 +1019,8 @@ void Monitor::Connected(struct bt_conn *conn,
 	temperature_read_next_index = 0U;
 	monitor_active = false;
 
-	if (plejd_auth_start(plejd_conn, gatt_handles.auth,
-			     gatt_handles.ping, authentication_complete_cb)) {
+	if (Plejd::Auth::Instance().Start(plejd_conn, gatt_handles.auth,
+					 gatt_handles.ping, authentication_complete_cb)) {
 		disconnect_current();
 	}
 }
@@ -1033,7 +1033,7 @@ void Monitor::Disconnected(struct bt_conn *conn, uint8_t reason)
 		return;
 	}
 
-	plejd_auth_cancel(conn);
+	Plejd::Auth::Instance().Cancel(conn);
 	monitor_active = false;
 	clear_pending_control_requests();
 	plejd_matter_set_reachable(false);

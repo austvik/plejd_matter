@@ -46,7 +46,7 @@ target_sources(app PRIVATE
 	src/watchdog_test.cpp
 	src/watchdog_access.c
 	src/thermostat_test.cpp
-	${PLEJD_SRC}/auth.c
+	${PLEJD_SRC}/plejd/auth.cpp
 	${PLEJD_SRC}/device_map.c
 	${PLEJD_SRC}/plejd_bridge.c
 	${PLEJD_SRC}/plejd/plejd_state.cpp

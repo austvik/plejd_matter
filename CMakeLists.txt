@@ -140,7 +140,7 @@ target_include_directories(app PRIVATE
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/util"
 )
 target_sources(app PRIVATE
-	src/auth.c
+	src/plejd/auth.cpp
 	src/device_map.c
 	src/discovery.c
 	src/main.c

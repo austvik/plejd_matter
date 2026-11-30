@@ -11,7 +11,7 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/kernel.h>
 
-#include "auth.h"
+#include "plejd/auth.h"
 #include "device_map.h"
 #include "discovery.h"
 #include "matter_bridge.h"
@@ -32,7 +32,7 @@ const bt_addr_le_t *monitor_fake_conn_get_dst(const struct bt_conn *conn);
 void monitor_fake_discovery_disconnect(struct bt_conn *conn);
 int monitor_fake_auth_start(struct bt_conn *conn, uint16_t auth_handle,
 			    uint16_t ping_handle,
-			    plejd_auth_complete_cb complete);
+			    Plejd::Auth::CompleteCallback complete);
 void monitor_fake_auth_cancel(struct bt_conn *conn);
 int monitor_fake_state_lightlevel(const uint8_t *data, uint16_t length);
 int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
@@ -40,6 +40,21 @@ int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 }
 
 namespace Plejd {
+class MonitorTestAuth {
+public:
+	static MonitorTestAuth &Instance()
+	{
+		static MonitorTestAuth auth;
+		return auth;
+	}
+	int Start(struct bt_conn *conn, uint16_t auth_handle, uint16_t ping_handle,
+		  Auth::CompleteCallback complete)
+	{
+		return monitor_fake_auth_start(conn, auth_handle, ping_handle, complete);
+	}
+	void Cancel(struct bt_conn *conn) { monitor_fake_auth_cancel(conn); }
+};
+
 class MonitorTestState {
 public:
 	int HandleLightlevel(const uint8_t *data, uint16_t length)
@@ -58,12 +73,12 @@ public:
 #define bt_gatt_discover monitor_fake_gatt_discover
 #define bt_conn_get_dst monitor_fake_conn_get_dst
 #define plejd_discovery_disconnect monitor_fake_discovery_disconnect
-#define plejd_auth_start monitor_fake_auth_start
-#define plejd_auth_cancel monitor_fake_auth_cancel
+#define Auth MonitorTestAuth
 #define State MonitorTestState
 
 #include "plejd/monitor.cpp"
 
+#undef Auth
 #undef State
 
 namespace {

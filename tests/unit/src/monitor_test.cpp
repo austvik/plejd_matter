@@ -8,7 +8,6 @@
 #include <zephyr/ztest.h>
 
 extern "C" {
-#include "auth.h"
 #include "matter_bridge.h"
 #include "plejd.h"
 #include "plejd_crypto.h"
@@ -17,6 +16,7 @@ void test_monitor_reset(void);
 void test_crypto_forget_key(void);
 }
 
+#include "plejd/auth.h"
 #include "monitor.h"
 
 namespace {
@@ -75,7 +75,7 @@ struct {
 	int auth_start_result;
 	uint16_t auth_handle;
 	uint16_t ping_handle;
-	plejd_auth_complete_cb auth_complete;
+	Plejd::Auth::CompleteCallback auth_complete;
 	int auth_cancel_count;
 	int reachable_calls;
 	bool reachable;
@@ -256,7 +256,7 @@ void monitor_fake_discovery_disconnect(struct bt_conn *c)
 
 int monitor_fake_auth_start(struct bt_conn *c, uint16_t auth_handle,
 			    uint16_t ping_handle,
-			    plejd_auth_complete_cb complete)
+			    Plejd::Auth::CompleteCallback complete)
 {
 	ARG_UNUSED(c);
 
