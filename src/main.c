@@ -5,6 +5,7 @@
 
 #include "matter_bridge.h"
 #include "plejd.h"
+#include "watchdog.h"
 
 LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
 
@@ -21,7 +22,13 @@ int main(void)
 		return -EIO;
 	}
 
-	int err = plejd_matter_start();
+	int err = plejd_watchdog_start();
+	if (err) {
+		LOG_ERR("Watchdog start failed: %d", err);
+		return err;
+	}
+
+	err = plejd_matter_start();
 	if (err) {
 		LOG_ERR("Matter gateway stopped: %d", err);
 		return err;
