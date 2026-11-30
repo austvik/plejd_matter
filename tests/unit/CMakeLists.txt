@@ -16,6 +16,8 @@ target_sources(app PRIVATE
 	src/discovery_access.c
 	src/plejd_crypto_test.cpp
 	src/plejd_crypto_access.c
+	src/monitor_test.cpp
+	src/monitor_access.c
 	src/plejd_state_test.cpp
 	src/plejd_state_access.c
 	src/watchdog_test.cpp

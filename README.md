@@ -101,8 +101,7 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: the GATT handling and control queue in
-  `monitor.c`, and `plejd_matter.cpp`, are not covered yet.
+- Add more firmware unit tests: `plejd_matter.cpp` is not covered yet.
 - Add fuzz testing of the parsers that handle untrusted input, such as
   `plejd_state_handle_lightlevel`, `plejd_state_handle_lastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on
@@ -188,7 +187,7 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 ```
 
 Only sources compiled into the test app are listed, so files that have no
-tests yet (`monitor.c`, `plejd_matter.cpp`, ...) do not show up as 0 %.
+tests yet (`plejd_matter.cpp`, `main.c`, ...) do not show up as 0 %.
 
 ## Testing with chip-tool
 
