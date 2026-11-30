@@ -1,6 +1,4 @@
 #include <errno.h>
-#include <string.h>
-
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
@@ -10,30 +8,8 @@
 #include "plejd.h"
 #include "plejd_color_temperature.h"
 #include "plejd_state.h"
-#include "plejd_thermostat.h"
 
 LOG_MODULE_REGISTER(plejd_state, LOG_LEVEL_INF);
-
-#define MAX_TRACKED_BUTTONS 32
-#define PLEJD_ADDRESS_COUNT 256
-
-static bool lightlevel_state_known[PLEJD_ADDRESS_COUNT];
-static bool lightlevel_state_on[PLEJD_ADDRESS_COUNT];
-static bool lightlevel_dim_known[PLEJD_ADDRESS_COUNT];
-static uint16_t lightlevel_state_dim[PLEJD_ADDRESS_COUNT];
-static bool thermostat_state_known[PLEJD_ADDRESS_COUNT];
-static struct plejd_thermostat_state last_thermostat_state[PLEJD_ADDRESS_COUNT];
-static bool thermostat_error_known[PLEJD_ADDRESS_COUNT];
-static bool thermostat_error_state[PLEJD_ADDRESS_COUNT];
-
-struct tracked_button {
-	uint8_t address;
-	uint8_t button;
-	int64_t last_press_ms;
-	bool in_use;
-};
-
-static struct tracked_button tracked_buttons[MAX_TRACKED_BUTTONS];
 
 static void log_plejd_state(uint8_t address, bool on, bool dim_available,
 			    uint16_t dim, const char *source, const char *change)
@@ -41,11 +17,11 @@ static void log_plejd_state(uint8_t address, bool on, bool dim_available,
 	const struct plejd_device_map_entry *device =
 		plejd_device_map_find(address);
 
-	if (device != NULL && dim_available) {
+	if (device != nullptr && dim_available) {
 		LOG_INF("Plejd state %s source=%s room=\"%s\" device=\"%s\" address=%u state=%s dim_raw=%u",
 			change, source, device->room, device->name, address,
 			on ? "on" : "off", dim);
-	} else if (device != NULL) {
+	} else if (device != nullptr) {
 		LOG_INF("Plejd state %s source=%s room=\"%s\" device=\"%s\" address=%u state=%s",
 			change, source, device->room, device->name, address,
 			on ? "on" : "off");
@@ -60,90 +36,89 @@ static void log_plejd_state(uint8_t address, bool on, bool dim_available,
 
 static uint8_t plejd_dim_to_matter_level(uint16_t dim)
 {
-	uint8_t level = (uint8_t)(dim >> 8);
+	uint8_t level = static_cast<uint8_t>(dim >> 8);
 
 	return level > 254U ? 254U : level;
 }
 
-static void report_output_state(uint8_t address, bool on, bool dim_available,
-				uint16_t dim, const char *source)
+void Plejd::State::ReportOutputState(uint8_t address, bool on, bool dim_available,
+				    uint16_t dim, const char *source)
 {
-	bool known = lightlevel_state_known[address];
-	bool changed = !known || lightlevel_state_on[address] != on;
+	bool known = mLightlevelStateKnown[address];
+	bool changed = !known || mLightlevelStateOn[address] != on;
 	const struct plejd_device_map_entry *device =
 		plejd_device_map_find(address);
-	if (device != NULL && device->thermostat != 0U) {
+	if (device != nullptr && device->thermostat != 0U) {
 		return;
 	}
 	bool level_changed = dim_available &&
-		(!lightlevel_dim_known[address] ||
-		 lightlevel_state_dim[address] != dim);
+		(!mLightlevelDimKnown[address] ||
+		 mLightlevelStateDim[address] != dim);
 
 	if (!changed && !level_changed) {
 		return;
 	}
 
-	lightlevel_state_known[address] = true;
-	lightlevel_state_on[address] = on;
+	mLightlevelStateKnown[address] = true;
+	mLightlevelStateOn[address] = on;
 	if (dim_available) {
-		lightlevel_dim_known[address] = true;
-		lightlevel_state_dim[address] = dim;
+		mLightlevelDimKnown[address] = true;
+		mLightlevelStateDim[address] = dim;
 	}
 	plejd_matter_update_output(address, on,
 				   plejd_dim_to_matter_level(dim),
-				   dim_available && device != NULL &&
+				   dim_available && device != nullptr &&
 					   device->dimmable != 0U);
-	log_plejd_state(address, on, lightlevel_dim_known[address],
-			lightlevel_state_dim[address], source,
+	log_plejd_state(address, on, mLightlevelDimKnown[address],
+			mLightlevelStateDim[address], source,
 			known ? "changed" : "initial");
 }
 
-static void report_thermostat_state(uint8_t address, uint8_t encoded_state,
-				    const uint8_t *payload,
-				    size_t payload_length,
-				    const char *source)
+void Plejd::State::ReportThermostatState(uint8_t address, uint8_t encoded_state,
+					const uint8_t *payload,
+					size_t payload_length,
+					const char *source)
 {
 	const struct plejd_device_map_entry *device =
 		plejd_device_map_find(address);
-	if (device == NULL || device->thermostat == 0U) {
+	if (device == nullptr || device->thermostat == 0U) {
 		return;
 	}
 
-	struct plejd_thermostat_state state;
-	if (plejd_thermostat_decode_state(encoded_state, payload,
-					  payload_length, &state) != 0) {
+	Plejd::ThermostatState state;
+	if (state.Decode(encoded_state, payload, payload_length) != 0) {
 		LOG_WRN("Invalid Plejd thermostat state for address %u", address);
 		return;
 	}
 
-	bool changed = !thermostat_state_known[address] ||
-		last_thermostat_state[address].local_temperature_centi !=
+	bool changed = !mThermostatStateKnown[address] ||
+		mLastThermostatState[address].local_temperature_centi !=
 			state.local_temperature_centi ||
-		last_thermostat_state[address].heating_setpoint_centi !=
+		mLastThermostatState[address].heating_setpoint_centi !=
 			state.heating_setpoint_centi ||
-		last_thermostat_state[address].mode != state.mode ||
-		last_thermostat_state[address].error != state.error ||
+		mLastThermostatState[address].mode != state.mode ||
+		mLastThermostatState[address].error != state.error ||
 		(state.heating_known &&
-		 (!last_thermostat_state[address].heating_known ||
-		  last_thermostat_state[address].heating != state.heating));
-	if (!thermostat_error_known[address] ||
-	    thermostat_error_state[address] != state.error) {
+		 (!mLastThermostatState[address].heating_known ||
+		  mLastThermostatState[address].heating != state.heating));
+	if (!mThermostatErrorKnown[address] ||
+	    mThermostatErrorState[address] != state.error) {
 		LOG_INF("Plejd thermostat sensor status changed address=%u error=%u",
 			address, state.error);
 	}
-	thermostat_error_known[address] = true;
-	thermostat_error_state[address] = state.error;
+	mThermostatErrorKnown[address] = true;
+	mThermostatErrorState[address] = state.error;
 
 	if (!changed) {
 		return;
 	}
-	if (!state.heating_known && last_thermostat_state[address].heating_known) {
+	if (!state.heating_known && mLastThermostatState[address].heating_known) {
 		state.heating_known = true;
-		state.heating = last_thermostat_state[address].heating;
+		state.heating = mLastThermostatState[address].heating;
 	}
 
-	thermostat_state_known[address] = true;
-	last_thermostat_state[address] = state;
+	mThermostatStateKnown[address] = true;
+	mLastThermostatState[address] = state;
 	plejd_matter_update_thermostat(address,
 				       state.local_temperature_centi,
 				       !state.error,
@@ -159,32 +134,30 @@ static void report_thermostat_state(uint8_t address, uint8_t encoded_state,
 		state.heating_known ? (state.heating ? "on" : "off") : "unknown");
 }
 
-static bool button_was_double_clicked(uint8_t address, uint8_t button)
+bool Plejd::State::ButtonWasDoubleClicked(uint8_t address, uint8_t button)
 {
 	int64_t now = k_uptime_get();
-	struct tracked_button *empty_slot = NULL;
+	TrackedButton *empty_slot = nullptr;
 
-	for (size_t i = 0; i < ARRAY_SIZE(tracked_buttons); i++) {
-		struct tracked_button *tracked = &tracked_buttons[i];
-
-		if (!tracked->in_use) {
-			if (empty_slot == NULL) {
-				empty_slot = tracked;
+	for (auto &tracked : mTrackedButtons) {
+		if (!tracked.in_use) {
+			if (empty_slot == nullptr) {
+				empty_slot = &tracked;
 			}
 			continue;
 		}
 
-		if (tracked->address == address && tracked->button == button) {
+		if (tracked.address == address && tracked.button == button) {
 			bool double_click =
-				now - tracked->last_press_ms <=
+				now - tracked.last_press_ms <=
 				PLEJD_DOUBLE_CLICK_WINDOW_MS;
 
-			tracked->last_press_ms = now;
+			tracked.last_press_ms = now;
 			return double_click;
 		}
 	}
 
-	if (empty_slot != NULL) {
+	if (empty_slot != nullptr) {
 		empty_slot->in_use = true;
 		empty_slot->address = address;
 		empty_slot->button = button;
@@ -209,7 +182,7 @@ static bool extract_white_balance(const uint8_t *decoded, size_t length,
 				LOG_WRN("Truncated Plejd LastData mini-package type");
 				return false;
 			}
-			type = (uint8_t)(type + decoded[offset++]);
+			type = static_cast<uint8_t>(type + decoded[offset++]);
 		}
 		if (payload_length > length - offset) {
 			LOG_WRN("Truncated Plejd LastData mini-package payload");
@@ -217,7 +190,7 @@ static bool extract_white_balance(const uint8_t *decoded, size_t length,
 		}
 		if (type == PLEJD_MINIPKG_WHITEBALANCE &&
 		    payload_length == sizeof(*kelvin)) {
-			*kelvin = ((uint16_t)decoded[offset] << 8) |
+			*kelvin = (static_cast<uint16_t>(decoded[offset]) << 8) |
 				  decoded[offset + 1U];
 			return true;
 		}
@@ -232,7 +205,7 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 	const struct plejd_device_map_entry *device =
 		plejd_device_map_find(address);
 
-	if (device == NULL || device->tunable_white == 0U) {
+	if (device == nullptr || device->tunable_white == 0U) {
 		return;
 	}
 
@@ -252,9 +225,9 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 		device->room, device->name, address, mireds);
 }
 
-static void report_thermostat_lastdata(uint8_t address,
-				       const uint8_t *decoded,
-				       uint16_t command, uint16_t length)
+void Plejd::State::ReportThermostatLastdata(uint8_t address,
+					   const uint8_t *decoded,
+					   uint16_t command, uint16_t length)
 {
 	if (command != PLEJD_CMD_OUTPUT_STATE_AND_LEVEL || length < 8U) {
 		return;
@@ -266,11 +239,11 @@ static void report_thermostat_lastdata(uint8_t address,
 		payload[2] = decoded[8];
 		payload_length = 3U;
 	}
-	report_thermostat_state(address, decoded[5], payload,
+	ReportThermostatState(address, decoded[5], payload,
 				payload_length, "lastdata");
 }
 
-int plejd_state_handle_lightlevel(const uint8_t *bytes, uint16_t length)
+int Plejd::State::HandleLightlevel(const uint8_t *bytes, uint16_t length)
 {
 	if (length == 0U || length % PLEJD_LIGHTLEVEL_RECORD_SIZE != 0U) {
 		LOG_WRN("Unexpected light-level notification length: %u", length);
@@ -282,43 +255,41 @@ int plejd_state_handle_lightlevel(const uint8_t *bytes, uint16_t length)
 		uint8_t address = bytes[offset];
 		const struct plejd_device_map_entry *device =
 			plejd_device_map_find(address);
-		if (device != NULL && device->thermostat != 0U) {
-			report_thermostat_state(address, bytes[offset + 1U],
+		if (device != nullptr && device->thermostat != 0U) {
+			ReportThermostatState(address, bytes[offset + 1U],
 						&bytes[offset + 5U], 3U,
 						"lightlevel");
 			continue;
 		}
 		bool on = bytes[offset + 1U] != 0U;
-		uint16_t dim = (uint16_t)bytes[offset + 5U] |
-			       ((uint16_t)bytes[offset + 6U] << 8);
-		bool known = lightlevel_state_known[address];
+		uint16_t dim = static_cast<uint16_t>(bytes[offset + 5U]) |
+			       (static_cast<uint16_t>(bytes[offset + 6U]) << 8);
+		bool known = mLightlevelStateKnown[address];
 		bool changed = known &&
-			       (lightlevel_state_on[address] != on ||
-				!lightlevel_dim_known[address] ||
-				lightlevel_state_dim[address] != dim);
+			       (mLightlevelStateOn[address] != on ||
+				!mLightlevelDimKnown[address] ||
+				mLightlevelStateDim[address] != dim);
 		if (known && !changed) {
 			continue;
 		}
 
-		lightlevel_state_known[address] = true;
-		lightlevel_state_on[address] = on;
-		lightlevel_dim_known[address] = true;
-		lightlevel_state_dim[address] = dim;
+		mLightlevelStateKnown[address] = true;
+		mLightlevelStateOn[address] = on;
+		mLightlevelDimKnown[address] = true;
+		mLightlevelStateDim[address] = dim;
 		plejd_matter_update_output(
 			address, on, plejd_dim_to_matter_level(dim),
-			device != NULL && device->dimmable != 0U);
+			device != nullptr && device->dimmable != 0U);
 		log_plejd_state(address, on, true, dim, "lightlevel",
 				changed ? "changed" : "initial");
 	}
 
 	return 0;
 }
-
-
-int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
-				bool *button_event)
+int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
+				 bool &button_event)
 {
-	*button_event = false;
+	button_event = false;
 
 	if (length < 5U) {
 		LOG_WRN("Unexpected Plejd LastData notification length: %u", length);
@@ -331,7 +302,7 @@ int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
 		return -EPROTO;
 	}
 
-	uint16_t command = ((uint16_t)decoded[3] << 8) | decoded[4];
+	uint16_t command = (static_cast<uint16_t>(decoded[3]) << 8) | decoded[4];
 	LOG_DBG("Plejd LastData address=%u command=0x%04x",
 		decoded[0], command);
 	if (command == PLEJD_CMD_SCENE) {
@@ -343,7 +314,7 @@ int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
 		uint8_t scene_index = decoded[5];
 		const struct plejd_scene_map_entry *scene =
 			plejd_scene_map_find(scene_index);
-		if (scene != NULL) {
+		if (scene != nullptr) {
 			plejd_matter_update_scene(scene_index, true);
 			LOG_INF("Plejd scene activated source=lastdata scene=\"%s\" index=%u",
 				scene->name, scene_index);
@@ -354,7 +325,7 @@ int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
 		LOG_INF("Plejd tunable-white response address=%u type=%u length=%u",
 			decoded[0], decoded[2], length);
 		if (length == 7U) {
-			uint16_t kelvin = ((uint16_t)decoded[5] << 8) |
+			uint16_t kelvin = (static_cast<uint16_t>(decoded[5]) << 8) |
 					  decoded[6];
 
 			LOG_INF("Plejd tunable-white response address=%u kelvin=%u",
@@ -396,12 +367,12 @@ int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
 
 		LOG_INF("Plejd button event address=%u button=%u action=%s",
 			address, button, released ? "release" : "press");
-		if (!released && button_was_double_clicked(address, button)) {
+		if (!released && ButtonWasDoubleClicked(address, button)) {
 			LOG_INF("Plejd button event address=%u button=%u action=double_click",
 				address, button);
 			const struct plejd_scene_button_map_entry *scene_button =
 				plejd_scene_button_map_find(address, button);
-			if (scene_button != NULL) {
+			if (scene_button != nullptr) {
 				const struct plejd_scene_map_entry *scene =
 					plejd_scene_map_find(
 						scene_button->scene_index);
@@ -409,12 +380,12 @@ int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
 					scene_button->scene_index, true);
 				LOG_INF("Plejd scene activated source=button "
 					"scene=\"%s\" index=%u",
-					scene != NULL ? scene->name : "unknown",
+					scene != nullptr ? scene->name : "unknown",
 					scene_button->scene_index);
 			}
 		}
 
-		*button_event = true;
+		button_event = true;
 		return 0;
 	}
 
@@ -431,37 +402,50 @@ int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
 			for (size_t i = 0; i < plejd_device_map_count(); i++) {
 				const struct plejd_device_map_entry *device =
 					plejd_device_map_at(i);
-				if (device != NULL && device->thermostat != 0U) {
-					report_thermostat_lastdata(device->address,
+				if (device != nullptr && device->thermostat != 0U) {
+					ReportThermostatLastdata(device->address,
 								   decoded, command,
 								   length);
 				}
 			}
 		} else {
-			report_thermostat_lastdata(address, decoded, command,
+			ReportThermostatLastdata(address, decoded, command,
 						   length);
 		}
 		bool on = decoded[5] != 0U;
 		bool dim_available =
 			command != PLEJD_CMD_GROUP_OUTPUT_STATE && length >= 8U;
 		uint16_t dim = dim_available ?
-			(uint16_t)decoded[7] << 8 : 0U;
+			static_cast<uint16_t>(decoded[7]) << 8 : 0U;
 
 		if (address == 0U) {
 			for (size_t i = 0; i < plejd_device_map_count(); i++) {
 				const struct plejd_device_map_entry *device =
 					plejd_device_map_at(i);
 
-				report_output_state(device->address, on,
+				ReportOutputState(device->address, on,
 						    dim_available, dim,
 						    "lastdata");
 			}
 		} else {
-			report_output_state(address, on, dim_available, dim,
+			ReportOutputState(address, on, dim_available, dim,
 					    "lastdata");
 		}
 	}
 
 	return 0;
 }
+namespace {
+Plejd::State state;
+}
 
+extern "C" int plejd_state_handle_lightlevel(const uint8_t *data, uint16_t length)
+{
+	return state.HandleLightlevel(data, length);
+}
+
+extern "C" int plejd_state_handle_lastdata(const uint8_t *decoded, uint16_t length,
+					  bool *button_event)
+{
+	return state.HandleLastdata(decoded, length, *button_event);
+}

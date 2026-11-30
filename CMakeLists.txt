@@ -147,10 +147,10 @@ target_sources(app PRIVATE
 	src/plejd_bridge.c
 	src/plejd_matter_endpoints.cpp
 	src/plejd_matter.cpp
-	src/plejd_thermostat.c
+	src/plejd/plejd_thermostat.cpp
 	src/monitor.c
 	src/plejd_crypto.c
-	src/plejd_state.c
+	src/plejd/plejd_state.cpp
 	src/plejd_uuids.c
 	src/watchdog.c
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_manager.cpp"

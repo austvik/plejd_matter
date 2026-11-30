@@ -19,8 +19,7 @@
 #include "plejd.h"
 #include "plejd_color_temperature.h"
 #include "plejd_crypto.h"
-#include "plejd_state.h"
-#include "plejd_thermostat.h"
+#include "plejd/plejd_state.h"
 
 int monitor_fake_gatt_write(struct bt_conn *conn,
 			    struct bt_gatt_write_params *params);

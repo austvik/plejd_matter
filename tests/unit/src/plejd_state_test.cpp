@@ -8,10 +8,9 @@
 extern "C" {
 #include "matter_bridge.h"
 #include "plejd.h"
-#include "plejd_state.h"
-
-void test_state_reset(void);
 }
+
+#include "plejd/plejd_state.h"
 
 namespace {
 
@@ -56,11 +55,13 @@ ColorCall colors[kMaxCalls];
 int color_count;
 SceneCall scenes[kMaxCalls];
 int scene_count;
+Plejd::State decoder;
+const Plejd::State emptyDecoder{};
 
 void reset_all()
 {
 	output_count = thermostat_count = color_count = scene_count = 0;
-	test_state_reset();
+	decoder = emptyDecoder;
 }
 
 void *setup(void)
@@ -92,9 +93,8 @@ int lastdata(uint8_t address, uint16_t command, const uint8_t *payload,
 	bool unused;
 
 	memcpy(&packet[5], payload, payload_length);
-	return plejd_state_handle_lastdata(packet, 5 + payload_length,
-					   button_event ? button_event
-							: &unused);
+	return decoder.HandleLastdata(packet, 5 + payload_length,
+				      button_event ? *button_event : unused);
 }
 
 } // namespace
@@ -138,15 +138,47 @@ void plejd_matter_update_scene(uint8_t scene_index, bool active)
 
 ZTEST_SUITE(plejd_state, NULL, setup, before, NULL, NULL);
 
+ZTEST(plejd_state, test_instances_track_devices_independently)
+{
+	static Plejd::State other;
+	other = emptyDecoder;
+	uint8_t rec[10];
+	lightlevel_record(rec, kDimmable, 1, 0x4000);
+
+	zassert_equal(decoder.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(other.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(output_count, 2);
+	zassert_equal(decoder.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(other.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(output_count, 2);
+}
+
+ZTEST(plejd_state, test_c_adapters_share_state_between_notifications)
+{
+	uint8_t rec[10];
+	lightlevel_record(rec, kDimmable, 1, 0x4000);
+	uint8_t packet[] = { kDimmable, 1, 0, 0, 0x97, 1 };
+	bool button = true;
+
+	zassert_equal(plejd_state_handle_lightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(plejd_state_handle_lastdata(packet, sizeof(packet), &button), 0);
+	zassert_false(button);
+	zassert_equal(output_count, 1);
+	packet[5] = 0;
+	zassert_equal(plejd_state_handle_lastdata(packet, sizeof(packet), &button), 0);
+	zassert_equal(output_count, 2);
+	zassert_false(outputs[1].on);
+}
+
 /* Light-level characteristic */
 
 ZTEST(plejd_state, test_lightlevel_rejects_bad_lengths)
 {
 	uint8_t data[20] = {};
 
-	zassert_equal(plejd_state_handle_lightlevel(data, 0), -EMSGSIZE);
-	zassert_equal(plejd_state_handle_lightlevel(data, 9), -EMSGSIZE);
-	zassert_equal(plejd_state_handle_lightlevel(data, 11), -EMSGSIZE);
+	zassert_equal(decoder.HandleLightlevel(data, 0), -EMSGSIZE);
+	zassert_equal(decoder.HandleLightlevel(data, 9), -EMSGSIZE);
+	zassert_equal(decoder.HandleLightlevel(data, 11), -EMSGSIZE);
 	zassert_equal(output_count, 0);
 }
 
@@ -155,7 +187,7 @@ ZTEST(plejd_state, test_lightlevel_reports_initial_state)
 	uint8_t rec[10];
 
 	lightlevel_record(rec, kDimmable, 1, 0x8000);
-	zassert_equal(plejd_state_handle_lightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(decoder.HandleLightlevel(rec, sizeof(rec)), 0);
 	zassert_equal(output_count, 1);
 	zassert_equal(outputs[0].address, kDimmable);
 	zassert_true(outputs[0].on);
@@ -168,17 +200,17 @@ ZTEST(plejd_state, test_lightlevel_unchanged_is_not_repeated)
 	uint8_t rec[10];
 
 	lightlevel_record(rec, kDimmable, 1, 0x4000);
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 	zassert_equal(output_count, 1);
 
 	lightlevel_record(rec, kDimmable, 1, 0x5000);
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 	zassert_equal(output_count, 2);
 	zassert_equal(outputs[1].level, 0x50);
 
 	lightlevel_record(rec, kDimmable, 0, 0x5000);
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 	zassert_equal(output_count, 3);
 	zassert_false(outputs[2].on);
 }
@@ -188,7 +220,7 @@ ZTEST(plejd_state, test_lightlevel_level_is_clamped_to_254)
 	uint8_t rec[10];
 
 	lightlevel_record(rec, kDimmable, 1, 0xffff);
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 	zassert_equal(outputs[0].level, 254);
 }
 
@@ -197,7 +229,7 @@ ZTEST(plejd_state, test_lightlevel_unmapped_address_does_not_update_level)
 	uint8_t rec[10];
 
 	lightlevel_record(rec, 200, 1, 0x4000);
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 	zassert_equal(output_count, 1);
 	zassert_false(outputs[0].update_level);
 }
@@ -208,7 +240,7 @@ ZTEST(plejd_state, test_lightlevel_handles_multiple_records)
 
 	lightlevel_record(recs, kDimmable, 1, 0x1000);
 	lightlevel_record(recs + 10, kTunable, 0, 0);
-	zassert_equal(plejd_state_handle_lightlevel(recs, sizeof(recs)), 0);
+	zassert_equal(decoder.HandleLightlevel(recs, sizeof(recs)), 0);
 	zassert_equal(output_count, 2);
 	zassert_equal(outputs[0].address, kDimmable);
 	zassert_equal(outputs[1].address, kTunable);
@@ -223,7 +255,7 @@ ZTEST(plejd_state, test_lightlevel_thermostat_is_routed_to_thermostat)
 	rec[5] = 0x08; /* 21 C, setpoint 22 C */
 	rec[6] = 0x1f;
 	rec[7] = 0x80; /* heating */
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 
 	zassert_equal(output_count, 0);
 	zassert_equal(thermostat_count, 1);
@@ -235,12 +267,12 @@ ZTEST(plejd_state, test_lightlevel_thermostat_is_routed_to_thermostat)
 	zassert_true(thermostats[0].heating);
 
 	/* Same state again is not reported twice. */
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 	zassert_equal(thermostat_count, 1);
 
 	/* A sensor error marks the temperature as unknown. */
 	rec[5] |= 0x20;
-	plejd_state_handle_lightlevel(rec, sizeof(rec));
+	decoder.HandleLightlevel(rec, sizeof(rec));
 	zassert_equal(thermostat_count, 2);
 	zassert_false(thermostats[1].temperature_known);
 }
@@ -252,7 +284,7 @@ ZTEST(plejd_state, test_lastdata_rejects_short_packet)
 	uint8_t packet[4] = { 1, 1, 0, 0 };
 	bool button = true;
 
-	zassert_equal(plejd_state_handle_lastdata(packet, 4, &button),
+	zassert_equal(decoder.HandleLastdata(packet, 4, button),
 		      -EMSGSIZE);
 	zassert_false(button);
 }
@@ -262,7 +294,7 @@ ZTEST(plejd_state, test_lastdata_rejects_unknown_version)
 	uint8_t packet[6] = { 1, 0x02, 0, 0x00, 0x21, 3 };
 	bool button;
 
-	zassert_equal(plejd_state_handle_lastdata(packet, 6, &button),
+	zassert_equal(decoder.HandleLastdata(packet, 6, button),
 		      -EPROTO);
 	zassert_equal(scene_count, 0);
 }
@@ -300,7 +332,7 @@ ZTEST(plejd_state, test_scene_event_without_index_is_rejected)
 	uint8_t packet[5] = { 0, 1, 0, 0x00, 0x21 };
 	bool button;
 
-	zassert_equal(plejd_state_handle_lastdata(packet, 5, &button),
+	zassert_equal(decoder.HandleLastdata(packet, 5, button),
 		      -EMSGSIZE);
 }
 
@@ -518,7 +550,7 @@ ZTEST(plejd_state, test_output_state_without_state_byte_is_rejected)
 	uint8_t packet[5] = { 1, 1, 0, 0x00, 0xc8 };
 	bool button;
 
-	zassert_equal(plejd_state_handle_lastdata(packet, 5, &button),
+	zassert_equal(decoder.HandleLastdata(packet, 5, button),
 		      -EMSGSIZE);
 }
 

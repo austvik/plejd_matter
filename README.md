@@ -86,10 +86,11 @@ Unrelated BLE advertisers are ignored.
 `discovery.c` scans for Plejd advertisers and discovers GATT characteristics.
 `auth.c` handles the challenge-response handshake, while `plejd_crypto.c` contains
 LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
-device and room mapping. `plejd_state.c` decodes light-level and LastData
+device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
 `monitor.c` handles polling, subscriptions, and queued encrypted light and
 thermostat controls;
+`plejd/plejd_thermostat.cpp` decodes thermostat state;
 `plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
 `plejd_bridge.c` holds its Matter-independent decisions (error mapping, level
 and mode conversion, setpoint limits and mapping validation). The Matter
@@ -113,7 +114,7 @@ configuration.
 - Add more firmware unit tests: endpoint creation and startup glue left in
   `plejd_matter.cpp` need the Matter stack and are not unit tested.
 - Add fuzz testing of the parsers that handle untrusted input, such as
-  `plejd_state_handle_lightlevel`, `plejd_state_handle_lastdata` and the
+  `Plejd::State::HandleLightlevel`, `Plejd::State::HandleLastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on
   `native_sim`.
 - Go through the firmware logs and clean them up: review levels, remove noise

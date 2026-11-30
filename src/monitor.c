@@ -15,8 +15,7 @@
 #include "plejd.h"
 #include "plejd_color_temperature.h"
 #include "plejd_crypto.h"
-#include "plejd_state.h"
-#include "plejd_thermostat.h"
+#include "plejd/plejd_state.h"
 
 LOG_MODULE_REGISTER(plejd_monitor, LOG_LEVEL_INF);
 

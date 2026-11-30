@@ -43,14 +43,14 @@ target_sources(app PRIVATE
 	src/monitor_test.cpp
 	src/monitor_access.c
 	src/plejd_state_test.cpp
-	src/plejd_state_access.c
 	src/watchdog_test.cpp
 	src/watchdog_access.c
 	src/thermostat_test.cpp
 	${PLEJD_SRC}/auth.c
 	${PLEJD_SRC}/device_map.c
 	${PLEJD_SRC}/plejd_bridge.c
-	${PLEJD_SRC}/plejd_thermostat.c
+	${PLEJD_SRC}/plejd/plejd_state.cpp
+	${PLEJD_SRC}/plejd/plejd_thermostat.cpp
 	${PLEJD_SRC}/plejd_uuids.c
 )
 
