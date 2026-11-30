@@ -1,6 +1,6 @@
 import unittest
 
-from generate_plejd_config import device_map, scene_map
+from generate_plejd_config import device_map, scene_button_map, scene_map
 
 
 class DeviceMapTest(unittest.TestCase):
@@ -162,6 +162,56 @@ class DeviceMapTest(unittest.TestCase):
                 {
                     "scenes": [{"sceneId": "missing", "title": "Missing"}],
                     "sceneIndex": {},
+                }
+            )
+
+    def test_scene_button_map_links_double_clicks_to_visible_scenes(self):
+        data = {
+            "scenes": [
+                {"sceneId": "visible", "title": "Evening"},
+                {
+                    "sceneId": "hidden",
+                    "title": "Hidden",
+                    "hiddenFromSceneList": True,
+                },
+            ],
+            "sceneIndex": {"visible": 10, "hidden": 11},
+            "inputSettings": [
+                {
+                    "deviceId": "switch",
+                    "input": 2,
+                    "doubleClick": "visible",
+                },
+                {
+                    "deviceId": "switch",
+                    "input": 0,
+                    "doubleClick": "hidden",
+                },
+                {
+                    "deviceId": "switch",
+                    "input": 1,
+                    "doubleClick": None,
+                },
+            ],
+            "inputAddress": {"switch": {"2": 32, "0": 33, "1": 34}},
+        }
+
+        self.assertEqual(scene_button_map(data), [(32, 2, 10)])
+
+    def test_scene_button_map_rejects_missing_input_address(self):
+        with self.assertRaisesRegex(ValueError, "invalid scene-button mapping"):
+            scene_button_map(
+                {
+                    "scenes": [{"sceneId": "visible", "title": "Evening"}],
+                    "sceneIndex": {"visible": 10},
+                    "inputSettings": [
+                        {
+                            "deviceId": "switch",
+                            "input": 2,
+                            "doubleClick": "visible",
+                        }
+                    ],
+                    "inputAddress": {"switch": {}},
                 }
             )
 

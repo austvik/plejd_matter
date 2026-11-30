@@ -37,9 +37,10 @@ each mapped light and a thermostat endpoint for each supported non-PWM climate
 output. Plejd scenes are bridged as On/Off Light devices (Matter device type
 `0x0100`), so Apple Home presents them as lights rather than power outlets. The
 On command activates the mapped Plejd scene, and incoming Plejd LastData scene
-events briefly update the endpoint state. Matter On commands for Nede and
-NedeAv are hardware-verified. The bridge reports state changes and Plejd
-connection reachability, and supports Wi-Fi commissioning through the nRF7002.
+events and configured button double-clicks briefly update the endpoint state.
+Matter On commands for Nede and NedeAv are hardware-verified. The bridge
+reports state changes and Plejd connection reachability, and supports Wi-Fi
+commissioning through the nRF7002.
 Outputs with Plejd's `DIM` trait expose Matter Level Control. Outputs
 with both Plejd's `DIM` and
 `TEMP` traits and color-temperature settings also expose Matter Color Control;

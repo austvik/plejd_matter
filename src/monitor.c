@@ -595,6 +595,19 @@ static uint8_t lastdata_notified(struct bt_conn *conn,
 		if (!released && button_was_double_clicked(address, button)) {
 			LOG_INF("Plejd button event address=%u button=%u action=double_click",
 				address, button);
+			const struct plejd_scene_button_map_entry *scene_button =
+				plejd_scene_button_map_find(address, button);
+			if (scene_button != NULL) {
+				const struct plejd_scene_map_entry *scene =
+					plejd_scene_map_find(
+						scene_button->scene_index);
+				plejd_matter_update_scene(
+					scene_button->scene_index, true);
+				LOG_INF("Plejd scene activated source=button "
+					"scene=\"%s\" index=%u",
+					scene != NULL ? scene->name : "unknown",
+					scene_button->scene_index);
+			}
 		}
 
 		if (start_button_poll()) {

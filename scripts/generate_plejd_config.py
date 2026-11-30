@@ -235,6 +235,52 @@ def scene_map(data, endpoint_base=3):
     ]
 
 
+def scene_button_map(data):
+    input_settings = data.get("inputSettings", [])
+    input_addresses = data.get("inputAddress", {})
+    if not isinstance(input_settings, list) or not isinstance(input_addresses, dict):
+        raise ValueError("Plejd diagnostics contain invalid input mappings")
+
+    scene_indices = {
+        scene_id: index
+        for index, scene_id, _, _ in scene_map(data, endpoint_base=0)
+    }
+    mapped = {}
+    for setting in input_settings:
+        if not isinstance(setting, dict):
+            continue
+
+        scene_id = setting.get("doubleClick")
+        if not isinstance(scene_id, str) or scene_id not in scene_indices:
+            continue
+
+        device_id = setting.get("deviceId")
+        try:
+            button = parse_int(setting.get("input"))
+            address_map = input_addresses[device_id]
+            if not isinstance(address_map, dict):
+                raise TypeError("input address mapping must be an object")
+            address = parse_int(address_map[str(button)])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(
+                "Plejd diagnostics contain an invalid scene-button mapping"
+            ) from error
+
+        if not 0 <= button <= 0xFF or not 0 <= address <= 0xFF:
+            raise ValueError("Plejd scene-button address or button is out of range")
+
+        key = (address, button)
+        scene_index = scene_indices[scene_id]
+        if key in mapped and mapped[key] != scene_index:
+            raise ValueError("Plejd button maps to multiple scenes")
+        mapped[key] = scene_index
+
+    return [
+        (address, button, scene_index)
+        for (address, button), scene_index in sorted(mapped.items())
+    ]
+
+
 def generate_config(env_path, diagnostics_path, config_header, config_source,
                     device_map_header):
     env_values = read_env_file(env_path)
@@ -249,6 +295,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
 
     mappings = device_map(data)
     scenes = scene_map(data, 3 + len(output_endpoint_ids(data)))
+    scene_buttons = scene_button_map(data)
     if not mappings:
         raise ValueError("Plejd diagnostics contain no output address mappings")
 
@@ -306,6 +353,19 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         )
     else:
         map_lines.append('\t{ 0, "", "", 3 },')
+    map_lines.extend(["};", ""])
+    map_lines.extend([
+        f"#define PLEJD_SCENE_BUTTON_MAP_COUNT {len(scene_buttons)}",
+        "static const struct plejd_scene_button_map_entry "
+        "plejd_scene_button_map[] = {",
+    ])
+    if scene_buttons:
+        map_lines.extend(
+            f"\t{{ {address}, {button}, {scene_index} }},"
+            for address, button, scene_index in scene_buttons
+        )
+    else:
+        map_lines.append("\t{ 0, 0, 0 },")
     map_lines.extend(["};", ""])
 
     for output_path, lines in (
