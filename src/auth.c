@@ -85,8 +85,8 @@ static int calculate_auth_response(
 	return 0;
 }
 
-static int queue_read(uint16_t handle, enum auth_read_stage stage);
-static int queue_write(uint16_t handle, const uint8_t *data, uint16_t length,
+static int start_read(uint16_t handle, enum auth_read_stage stage);
+static int start_write(uint16_t handle, const uint8_t *data, uint16_t length,
 		       enum auth_write_stage stage);
 
 static void write_complete(struct bt_conn *conn, uint8_t err,
@@ -99,6 +99,8 @@ static void write_complete(struct bt_conn *conn, uint8_t err,
 	if (conn != auth_conn) {
 		return;
 	}
+	/* Only one completion is expected per write; a repeat must fail. */
+	write_stage = AUTH_WRITE_NONE;
 	if (err) {
 		LOG_ERR("Plejd authentication write failed: %u", err);
 		finish_authentication(-EIO);
@@ -108,32 +110,33 @@ static void write_complete(struct bt_conn *conn, uint8_t err,
 	switch (completed_stage) {
 	case AUTH_WRITE_START:
 		LOG_INF("Plejd authentication challenge requested");
-		if (queue_read(auth_value_handle, AUTH_READ_CHALLENGE)) {
+		if (start_read(auth_value_handle, AUTH_READ_CHALLENGE)) {
 			finish_authentication(-EIO);
 		}
 		break;
 	case AUTH_WRITE_RESPONSE:
 		memset(auth_response_value, 0, sizeof(auth_response_value));
 		ping_value = (uint8_t)sys_rand32_get();
-		if (queue_write(ping_value_handle, &ping_value,
+		if (start_write(ping_value_handle, &ping_value,
 				sizeof(ping_value), AUTH_WRITE_PING)) {
 			finish_authentication(-EIO);
 		}
 		break;
 	case AUTH_WRITE_PING:
-		if (queue_read(ping_value_handle, AUTH_READ_PING)) {
+		if (start_read(ping_value_handle, AUTH_READ_PING)) {
 			finish_authentication(-EIO);
 		}
 		break;
 	case AUTH_WRITE_NONE:
 	default:
-		LOG_ERR("Unexpected Plejd authentication write completion");
+		LOG_ERR("Unexpected Plejd authentication write completion, stage %d",
+			(int)completed_stage);
 		finish_authentication(-EIO);
 		break;
 	}
 }
 
-static int queue_write(uint16_t handle, const uint8_t *data, uint16_t length,
+static int start_write(uint16_t handle, const uint8_t *data, uint16_t length,
 		       enum auth_write_stage stage)
 {
 	memset(&write_params, 0, sizeof(write_params));
@@ -146,7 +149,7 @@ static int queue_write(uint16_t handle, const uint8_t *data, uint16_t length,
 	int err = bt_gatt_write(auth_conn, &write_params);
 	if (err) {
 		write_stage = AUTH_WRITE_NONE;
-		LOG_ERR("Queuing Plejd authentication write failed: %d", err);
+		LOG_ERR("Starting Plejd authentication write failed: %d", err);
 	}
 	return err;
 }
@@ -199,7 +202,7 @@ static uint8_t read_complete(struct bt_conn *conn, uint8_t err,
 		}
 
 		LOG_INF("Plejd authentication challenge received");
-		if (queue_write(auth_value_handle, auth_response_value,
+		if (start_write(auth_value_handle, auth_response_value,
 				sizeof(auth_response_value),
 				AUTH_WRITE_RESPONSE)) {
 			finish_authentication(-EIO);
@@ -218,14 +221,15 @@ static uint8_t read_complete(struct bt_conn *conn, uint8_t err,
 		LOG_INF("Plejd GATT authentication succeeded");
 		finish_authentication(0);
 	} else {
-		LOG_ERR("Unexpected Plejd authentication read completion");
+		LOG_ERR("Unexpected Plejd authentication read completion, stage %d",
+			(int)completed_stage);
 		finish_authentication(-EIO);
 	}
 
 	return BT_GATT_ITER_STOP;
 }
 
-static int queue_read(uint16_t handle, enum auth_read_stage stage)
+static int start_read(uint16_t handle, enum auth_read_stage stage)
 {
 	memset(&read_params, 0, sizeof(read_params));
 	read_params.func = read_complete;
@@ -239,7 +243,7 @@ static int queue_read(uint16_t handle, enum auth_read_stage stage)
 	int err = bt_gatt_read(auth_conn, &read_params);
 	if (err) {
 		read_stage = AUTH_READ_NONE;
-		LOG_ERR("Queuing Plejd authentication read failed: %d", err);
+		LOG_ERR("Starting Plejd authentication read failed: %d", err);
 	}
 	return err;
 }
@@ -261,7 +265,7 @@ int plejd_auth_start(struct bt_conn *conn, uint16_t auth_handle,
 	auth_complete = complete;
 	LOG_INF("Starting Plejd GATT authentication");
 
-	int err = queue_write(auth_value_handle, &auth_start_value,
+	int err = start_write(auth_value_handle, &auth_start_value,
 			      sizeof(auth_start_value), AUTH_WRITE_START);
 	if (err) {
 		auth_conn = NULL;

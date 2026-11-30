@@ -9,9 +9,14 @@ set(PLEJD_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
 target_include_directories(app PRIVATE ${PLEJD_SRC} ${CMAKE_CURRENT_SOURCE_DIR}/fixtures)
 
 target_sources(app PRIVATE
+	src/auth_test.cpp
 	src/color_temperature_test.cpp
 	src/device_map_test.cpp
 	src/thermostat_test.cpp
+	${PLEJD_SRC}/auth.c
 	${PLEJD_SRC}/device_map.c
 	${PLEJD_SRC}/plejd_thermostat.c
 )
+
+# Lets tests force psa_hash_compute() to fail.
+zephyr_ld_options(-Wl,--wrap=psa_hash_compute)

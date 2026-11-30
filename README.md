@@ -99,7 +99,7 @@ configuration.
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: `auth.c`, `plejd.c` crypto and the decoders in
+- Add more firmware unit tests: `plejd.c` crypto and the decoders in
   `monitor.c` are not covered yet.
 
 ## Home Assistant diagnostics
@@ -167,6 +167,20 @@ The tests need the west workspace to be initialised (`west init -l nrf` and
 `west update`) but no hardware and no local Plejd configuration. They use the
 synthetic fixtures in `tests/unit/fixtures/` instead of the generated headers.
 Results and build output go to `twister-out/`. Add `-v` for per-test output.
+
+To measure code coverage (gcov), add `--coverage --coverage-tool gcovr
+--coverage-basedir $PWD` to the twister command, then print a summary for
+the firmware sources only:
+
+```sh
+nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
+  gcovr -r $PWD --filter 'src/' \
+  --object-directory twister-out/native_sim_native_64/host_gnu/tests/unit/plejd.unit \
+  --txt
+```
+
+Only sources compiled into the test app are listed, so files that have no
+tests yet (`monitor.c`, `plejd.c`, ...) do not show up as 0 %.
 
 ## Testing with chip-tool
 
