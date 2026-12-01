@@ -119,8 +119,6 @@ configuration.
   `Plejd::State::HandleLightlevel`, `Plejd::State::HandleLastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on
   `native_sim`.
-- Go through the firmware logs and clean them up: review levels, remove noise
-  and make messages consistent.
 
 ## Home Assistant diagnostics
 
@@ -137,15 +135,27 @@ Restore those entries to `True` and restart Home Assistant again.
 Keep the resulting file local; never commit or share it without removing
 secrets and private identifiers.
 
+## Local environment settings
+
+The ignored `.env.local` file can contain these settings:
+
+| Setting | Use |
+| --- | --- |
+| `PLEJD_CRYPTO_KEY` | Required by the firmware build for Plejd authentication: 16 hyphen-separated hexadecimal bytes. |
+| `PLEJD_MESH_KEY` | Not used by the current firmware build. |
+| `PLEJD_MESH_ID` | Not used by the current firmware build. |
+| `WIFI_SSID` | Not used by the current firmware build; Wi-Fi is configured during Matter commissioning. |
+| `WIFI_PASSWORD` | Not used by the current firmware build; Wi-Fi is configured during Matter commissioning. |
+
+Keep this file private. The crypto key is embedded in the firmware image, so
+do not share build artifacts containing it.
+
 ## Build setup
 
 The SDK submodule is pinned to NCS v3.4.2, which supports the nRF54LM20 DK with
-the nRF7002-EB II. The build reads `PLEJD_CRYPTO_KEY` from the ignored
-`.env.local` file and device/room mappings from the ignored
-`config_entry-plejd.json`. The key is embedded in the firmware image; do not
-share build artifacts containing it. `PLEJD_CRYPTO_KEY` must be 16
-hyphen-separated hex bytes. The mesh key and mesh ID are not currently used by
-the BLE authentication path. Matter factory data currently uses the NCS
+the nRF7002-EB II. The build reads local environment settings as described
+above and device/room mappings from the ignored `config_entry-plejd.json`.
+Matter factory data currently uses the NCS
 development credentials and must be replaced before production deployment.
 The Wi-Fi interface uses `plejd-matter-bridge` as its DHCP hostname; Matter
 DNS-SD continues to use its MAC-derived hostname, so some routers may still

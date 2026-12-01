@@ -53,17 +53,17 @@ void Plejd::State::ReportOutputState(uint8_t address, bool on, bool dim_availabl
 	}
 	bool level_changed = dim_available &&
 		(!mLightlevelDimKnown[address] ||
-		 mLightlevelStateDim[address] != dim);
-
-	if (!changed && !level_changed) {
-		return;
-	}
+		 plejd_dim_to_matter_level(mLightlevelStateDim[address]) !=
+			 plejd_dim_to_matter_level(dim));
 
 	mLightlevelStateKnown[address] = true;
 	mLightlevelStateOn[address] = on;
 	if (dim_available) {
 		mLightlevelDimKnown[address] = true;
 		mLightlevelStateDim[address] = dim;
+	}
+	if (!changed && !level_changed) {
+		return;
 	}
 	plejd_matter_update_output(address, on,
 				   plejd_dim_to_matter_level(dim),
@@ -270,24 +270,7 @@ int Plejd::State::HandleLightlevel(const uint8_t *bytes, uint16_t length)
 		bool on = bytes[offset + 1U] != 0U;
 		uint16_t dim = static_cast<uint16_t>(bytes[offset + 5U]) |
 			       (static_cast<uint16_t>(bytes[offset + 6U]) << 8);
-		bool known = mLightlevelStateKnown[address];
-		bool changed = known &&
-			       (mLightlevelStateOn[address] != on ||
-				!mLightlevelDimKnown[address] ||
-				mLightlevelStateDim[address] != dim);
-		if (known && !changed) {
-			continue;
-		}
-
-		mLightlevelStateKnown[address] = true;
-		mLightlevelStateOn[address] = on;
-		mLightlevelDimKnown[address] = true;
-		mLightlevelStateDim[address] = dim;
-		plejd_matter_update_output(
-			address, on, plejd_dim_to_matter_level(dim),
-			device != nullptr && device->dimmable != 0U);
-		log_plejd_state(address, on, true, dim, "lightlevel",
-				changed ? "changed" : "initial");
+		ReportOutputState(address, on, true, dim, "lightlevel");
 	}
 
 	return 0;

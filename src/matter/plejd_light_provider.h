@@ -45,7 +45,7 @@ public:
 			}
 			const uint8_t matterLevel = *buffer;
 			const uint8_t plejdLevel = MatterLevelToPlejd(matterLevel);
-			LOG_INF("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
+			LOG_DBG("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
 				mAddress, mOnOff, matterLevel, plejdLevel);
 			return MapMonitorError(plejd_monitor_write_output(
 				mAddress, mOnOff, true, plejdLevel));
