@@ -86,7 +86,9 @@ Unrelated BLE advertisers are ignored.
 `plejd/discovery.cpp` scans for Plejd advertisers and discovers GATT characteristics.
 `plejd/auth.cpp` handles the challenge-response handshake, while `plejd/crypto.cpp` contains
 LastData cryptography and `plejd/uuids.h` the Plejd UUIDs. `device_map.cpp` exposes the generated
-device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
+device and room mapping. `scripts/generate_plejd_config.py` generates the C++
+configuration source and device-map header from local Plejd data.
+`plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
 `plejd/monitor.cpp` handles polling, subscriptions, and queued encrypted light and
 thermostat controls;

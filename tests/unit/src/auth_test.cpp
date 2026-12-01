@@ -5,9 +5,7 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/ztest.h>
 
-extern "C" {
 #include "plejd_config.h"
-}
 
 #include "plejd/auth.h"
 
@@ -15,7 +13,7 @@ extern "C" {
 #define PING_HANDLE 0x0022
 #define KEY_SIZE 16
 
-extern "C" const uint8_t plejd_crypto_key[16] = {
+const std::array<uint8_t, 16> Plejd::Config::kCryptoKey = {
 	0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
 	0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf,
 };

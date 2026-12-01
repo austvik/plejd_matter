@@ -46,7 +46,7 @@ include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/zap_helpers.cmake)
 set(PLEJD_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(PLEJD_ZAP_FILE "${PLEJD_GENERATED_DIR}/bridge.zap")
 set(PLEJD_CONFIG_HEADER "${PLEJD_GENERATED_DIR}/plejd_config.h")
-set(PLEJD_CONFIG_SOURCE "${PLEJD_GENERATED_DIR}/plejd_config.c")
+set(PLEJD_CONFIG_SOURCE "${PLEJD_GENERATED_DIR}/plejd_config.cpp")
 set(PLEJD_DEVICE_MAP_HEADER "${PLEJD_GENERATED_DIR}/device_map_data.h")
 set(PLEJD_ZAPGEN_DIR
 	"${CMAKE_BINARY_DIR}/gen/matter-data-model-zapgen/zapgen/app-templates")

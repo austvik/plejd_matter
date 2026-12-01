@@ -8,10 +8,7 @@
 
 #include "auth.h"
 #include "crypto.h"
-
-extern "C" {
 #include "plejd_config.h"
-}
 
 LOG_MODULE_REGISTER(plejd_auth, LOG_LEVEL_INF);
 
@@ -57,7 +54,7 @@ int Plejd::Auth::CalculateResponse(
 	psa_status_t status;
 
 	for (size_t i = 0; i < sizeof(input); i++) {
-		input[i] = plejd_crypto_key[i] ^ challenge[i];
+		input[i] = Config::kCryptoKey[i] ^ challenge[i];
 	}
 
 	status = psa_hash_compute(PSA_ALG_SHA_256, input, sizeof(input), digest,

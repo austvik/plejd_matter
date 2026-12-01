@@ -49,10 +49,7 @@ extern "C" psa_status_t __wrap_psa_cipher_encrypt(mbedtls_svc_key_id_t key, psa_
 	return status;
 }
 
-/* Key bytes 0xa0..0xaf, shared with the auth tests. */
-extern "C" const uint8_t plejd_crypto_key[16];
-
-/* AES-128-ECB of the block built from the address below, keyed with plejd_crypto_key. */
+/* AES-128-ECB of the address block, using the key shared with the auth tests. */
 static const uint8_t keystream[16] = {0x6a, 0x8a, 0xaa, 0x1e, 0xa1, 0x19, 0x81, 0xcb,
 				      0xdd, 0xa7, 0x74, 0xfd, 0x8d, 0xb2, 0x7e, 0x25};
 
