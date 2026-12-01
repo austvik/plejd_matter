@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plejd_provider_common.h"
+#include "plejd_thermostat_setpoint.h"
 
 namespace PlejdMatter {
 
@@ -9,10 +10,8 @@ public:
 	PlejdThermostatProvider(uint8_t address, int16_t minSetpointCenti,
 				int16_t maxSetpointCenti)
 		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mAddress(address), mMinSetpointCenti(minSetpointCenti),
-		  mMaxSetpointCenti(maxSetpointCenti),
-		  mHeatingSetpointCenti(Plejd::Bridge::InitialSetpoint(
-			  minSetpointCenti, maxSetpointCenti))
+		  mAddress(address), mSetpointRange(minSetpointCenti, maxSetpointCenti),
+		  mHeatingSetpointCenti(mSetpointRange.Initial())
 	{
 	}
 
@@ -38,7 +37,7 @@ public:
 		}
 		if (clusterId == Thermostat::Id &&
 		    attributeId == Thermostat::Attributes::SystemMode::Id) {
-			const int plejdMode = Plejd::Bridge::MatterModeToPlejd(*buffer);
+			const int plejdMode = MatterModeToPlejd(*buffer);
 			if (plejdMode < 0) {
 				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 			}
@@ -72,8 +71,7 @@ public:
 				&mHeatingSetpointCenti, sizeof(mHeatingSetpointCenti));
 		}
 
-		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
-			Plejd::Bridge::PlejdModeToMatter(plejdMode));
+		const auto systemMode = PlejdModeToMatter(plejdMode);
 		if (mSystemMode != systemMode) {
 			mSystemMode = systemMode;
 			NotifyUpdateState(Thermostat::Id,
@@ -109,9 +107,7 @@ public:
 
 	chip::Protocols::InteractionModel::Status AdjustSetpoint(int8_t amount)
 	{
-		const int16_t setpoint = Plejd::Bridge::AdjustSetpoint(
-			mHeatingSetpointCenti, amount, mMinSetpointCenti,
-			mMaxSetpointCenti);
+		const int16_t setpoint = mSetpointRange.Adjust(mHeatingSetpointCenti, amount);
 		return SetHeatingSetpoint(setpoint) ==
 			       CHIP_NO_ERROR ?
 			chip::Protocols::InteractionModel::Status::Success :
@@ -119,10 +115,27 @@ public:
 	}
 
 private:
+	static int MatterModeToPlejd(uint8_t matterMode)
+	{
+		switch (matterMode) {
+		case static_cast<uint8_t>(Thermostat::SystemModeEnum::kOff):
+			return 0;
+		case static_cast<uint8_t>(Thermostat::SystemModeEnum::kHeat):
+			return 7;
+		default:
+			return -ENOTSUP;
+		}
+	}
+
+	static Thermostat::SystemModeEnum PlejdModeToMatter(uint8_t plejdMode)
+	{
+		return plejdMode == 0 ? Thermostat::SystemModeEnum::kOff :
+					Thermostat::SystemModeEnum::kHeat;
+	}
+
 	CHIP_ERROR SetHeatingSetpoint(int16_t setpointCenti)
 	{
-		if (!Plejd::Bridge::SetpointInRange(setpointCenti, mMinSetpointCenti,
-						    mMaxSetpointCenti)) {
+		if (!mSetpointRange.InRange(setpointCenti)) {
 			return CHIP_ERROR_INVALID_ARGUMENT;
 		}
 		const int error = plejd_monitor_write_thermostat_setpoint(
@@ -146,8 +159,7 @@ private:
 		if (error != 0) {
 			return MapMonitorError(error);
 		}
-		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
-			Plejd::Bridge::PlejdModeToMatter(mode));
+		const auto systemMode = PlejdModeToMatter(mode);
 		if (mSystemMode != systemMode) {
 			mSystemMode = systemMode;
 			NotifyUpdateState(Thermostat::Id,
@@ -158,8 +170,7 @@ private:
 	}
 
 	uint8_t mAddress;
-	int16_t mMinSetpointCenti;
-	int16_t mMaxSetpointCenti;
+	ThermostatSetpoint mSetpointRange;
 	int16_t mLocalTemperatureCenti{ INT16_MIN };
 	int16_t mHeatingSetpointCenti;
 	Thermostat::SystemModeEnum mSystemMode{

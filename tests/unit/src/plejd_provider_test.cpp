@@ -261,6 +261,21 @@ ZTEST(plejd_provider, test_light_writes_forward_and_preserve_on_state_on_error)
 	zassert_equal(calls.color, 350);
 }
 
+ZTEST(plejd_provider, test_light_level_scales_to_plejd_range)
+{
+	PlejdOnOffProvider light(11, true, false);
+	const uint8_t matterLevels[] = { 0, 127, 254 };
+	const uint8_t plejdLevels[] = { 0, 127, 255 };
+
+	for (size_t i = 0; i < ARRAY_SIZE(matterLevels); ++i) {
+		zassert_true(write(light, LevelControl::Id,
+				   LevelControl::Attributes::CurrentLevel::Id,
+				   matterLevels[i]) == CHIP_NO_ERROR);
+		zassert_true(calls.setLevel);
+		zassert_equal(calls.level, plejdLevels[i]);
+	}
+}
+
 ZTEST(plejd_provider, test_light_capabilities_and_notifications)
 {
 	PlejdOnOffProvider light(11, false, false);
@@ -395,6 +410,32 @@ ZTEST(plejd_provider, test_thermostat_state_and_adjustment)
 	thermostat.SetReachable(false);
 	expect_notification(calls.count - 1, BridgedDeviceBasicInformation::Id,
 			    BridgedDeviceBasicInformation::Attributes::Reachable::Id);
+}
+
+ZTEST(plejd_provider, test_thermostat_mode_conversion)
+{
+	PlejdThermostatProvider thermostat(36, 1500, 2700);
+	zassert_true(write(thermostat, Thermostat::Id, Thermostat::Attributes::SystemMode::Id,
+			   uint8_t{0}) == CHIP_NO_ERROR);
+	zassert_equal(calls.mode, 0);
+	zassert_equal(value_at<uint8_t>(0), 0);
+	zassert_true(write(thermostat, Thermostat::Id, Thermostat::Attributes::SystemMode::Id,
+			   uint8_t{4}) == CHIP_NO_ERROR);
+	zassert_equal(calls.mode, 7);
+	zassert_equal(value_at<uint8_t>(1), 4);
+	int writes = calls.writes;
+	zassert_true(write(thermostat, Thermostat::Id, Thermostat::Attributes::SystemMode::Id,
+			   uint8_t{1}) == CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE);
+	zassert_true(write(thermostat, Thermostat::Id, Thermostat::Attributes::SystemMode::Id,
+			   uint8_t{3}) == CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE);
+	zassert_equal(calls.writes, writes);
+	thermostat.SetState(0, false, 2000, 0, false, false);
+	zassert_equal(value_at<uint8_t>(2), 0);
+	thermostat.SetState(0, false, 2000, 7, false, false);
+	zassert_equal(value_at<uint8_t>(3), 4);
+	thermostat.SetState(0, false, 2000, 0, false, false);
+	thermostat.SetState(0, false, 2000, 1, false, false);
+	zassert_equal(value_at<uint8_t>(5), 4);
 }
 
 ZTEST_SUITE(plejd_thermostat_handler, NULL, NULL, before, NULL, NULL);

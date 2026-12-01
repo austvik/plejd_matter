@@ -2,6 +2,31 @@
 
 #include "device_map_data.h"
 
+bool Plejd::DeviceMap::Device::Validate(uint16_t last_endpoint_id, bool address_in_use) const
+{
+	if (address == 0U || name == nullptr || name[0] == '\0' ||
+	    endpoint_id <= last_endpoint_id || address_in_use) {
+		return false;
+	}
+	if (thermostat != 0U &&
+	    (dimmable != 0U || tunable_white != 0U ||
+	     min_heat_setpoint_centi >= max_heat_setpoint_centi)) {
+		return false;
+	}
+	if (tunable_white != 0U &&
+	    (dimmable == 0U || color_temp_min_mireds == 0U ||
+	     color_temp_min_mireds >= color_temp_max_mireds)) {
+		return false;
+	}
+	return true;
+}
+
+bool Plejd::DeviceMap::Scene::Validate(uint16_t last_endpoint_id, bool index_in_use) const
+{
+	return id != nullptr && id[0] != '\0' && name != nullptr && name[0] != '\0' &&
+	       endpoint_id > last_endpoint_id && !index_in_use;
+}
+
 size_t Plejd::DeviceMap::DeviceCount()
 {
 	return sizeof(plejd_device_map) / sizeof(plejd_device_map[0]);

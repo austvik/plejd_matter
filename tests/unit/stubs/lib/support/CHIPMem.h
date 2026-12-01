@@ -1,13 +1,13 @@
 #pragma once
 
 #include <stddef.h>
-
-inline void *operator new(size_t, void *memory) noexcept { return memory; }
+#include <new>
 
 namespace chip {
 namespace Platform {
 
 void *MemoryAlloc(size_t size);
+void *MemoryCalloc(size_t count, size_t size);
 void MemoryFree(void *ptr);
 
 template <typename T>

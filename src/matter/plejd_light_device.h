@@ -50,10 +50,7 @@ public:
 					      ArraySize(kBridgedDimmableLightDeviceTypes) :
 					      ArraySize(kBridgedOnOffDeviceTypes);
 		mDataVersion = static_cast<chip::DataVersion *>(
-			chip::Platform::MemoryAlloc(sizeof(chip::DataVersion) * mDataVersionSize));
-		if (mDataVersion != nullptr) {
-			memset(mDataVersion, 0, sizeof(chip::DataVersion) * mDataVersionSize);
-		}
+			chip::Platform::MemoryCalloc(mDataVersionSize, sizeof(*mDataVersion)));
 	}
 
 	bool IsReady() const { return mDataVersion != nullptr; }

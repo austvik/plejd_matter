@@ -11,8 +11,8 @@
 #include <lib/support/CHIPMem.h>
 
 #include "matter_bridged_device.h"
-#include "plejd_bridge.h"
 #include "plejd_matter_endpoints.h"
+#include "plejd_thermostat_setpoint.h"
 
 namespace PlejdMatter {
 
@@ -26,22 +26,15 @@ public:
 			      int16_t minSetpointCenti,
 			      int16_t maxSetpointCenti)
 		: MatterBridgedDevice(uniqueId, nodeLabel, "Plejd Thermostat"),
-		  mMinSetpointCenti(minSetpointCenti),
-		  mMaxSetpointCenti(maxSetpointCenti)
+		  mSetpointRange(minSetpointCenti, maxSetpointCenti)
 	{
 		mDataVersionSize = kThermostatDataVersionSize;
 		mEp = &bridgedThermostatEndpoint;
 		mDeviceTypeList = kBridgedThermostatDeviceTypes;
 		mDeviceTypeListSize = ArraySize(kBridgedThermostatDeviceTypes);
 		mDataVersion = static_cast<chip::DataVersion *>(
-			chip::Platform::MemoryAlloc(sizeof(chip::DataVersion) *
-						    mDataVersionSize));
-		if (mDataVersion != nullptr) {
-			memset(mDataVersion, 0,
-				    sizeof(chip::DataVersion) * mDataVersionSize);
-		}
-		mHeatingSetpointCenti = Plejd::Bridge::InitialSetpoint(
-			mMinSetpointCenti, mMaxSetpointCenti);
+			chip::Platform::MemoryCalloc(mDataVersionSize, sizeof(*mDataVersion)));
+		mHeatingSetpointCenti = mSetpointRange.Initial();
 	}
 
 	bool IsReady() const { return mDataVersion != nullptr; }
@@ -85,14 +78,14 @@ public:
 				return CopyAttribute(&mHeatingSetpointCenti,
 						     sizeof(mHeatingSetpointCenti),
 						     buffer, maxReadLength);
-			case Thermostat::Attributes::MinHeatSetpointLimit::Id:
-				return CopyAttribute(&mMinSetpointCenti,
-						     sizeof(mMinSetpointCenti),
-						     buffer, maxReadLength);
-			case Thermostat::Attributes::MaxHeatSetpointLimit::Id:
-				return CopyAttribute(&mMaxSetpointCenti,
-						     sizeof(mMaxSetpointCenti),
-						     buffer, maxReadLength);
+			case Thermostat::Attributes::MinHeatSetpointLimit::Id: {
+				const int16_t min = mSetpointRange.Min();
+				return CopyAttribute(&min, sizeof(min), buffer, maxReadLength);
+			}
+			case Thermostat::Attributes::MaxHeatSetpointLimit::Id: {
+				const int16_t max = mSetpointRange.Max();
+				return CopyAttribute(&max, sizeof(max), buffer, maxReadLength);
+			}
 			case Thermostat::Attributes::ControlSequenceOfOperation::Id: {
 				const auto sequence =
 					Thermostat::ControlSequenceOfOperationEnum::kHeatingOnly;
@@ -166,8 +159,7 @@ public:
 		    buffer != nullptr && size == sizeof(mHeatingSetpointCenti)) {
 			int16_t setpointCenti;
 			memcpy(&setpointCenti, buffer, sizeof(setpointCenti));
-			if (!Plejd::Bridge::SetpointInRange(setpointCenti, mMinSetpointCenti,
-							    mMaxSetpointCenti)) {
+			if (!mSetpointRange.InRange(setpointCenti)) {
 				return CHIP_ERROR_INVALID_ARGUMENT;
 			}
 			return CHIP_NO_ERROR;
@@ -233,8 +225,7 @@ public:
 	}
 
 private:
-	int16_t mMinSetpointCenti;
-	int16_t mMaxSetpointCenti;
+	ThermostatSetpoint mSetpointRange;
 	int16_t mLocalTemperatureCenti{ INT16_MIN };
 	int16_t mHeatingSetpointCenti{ 2000 };
 	Thermostat::SystemModeEnum mSystemMode{

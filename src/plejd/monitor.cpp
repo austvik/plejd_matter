@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "plejd.h"
 #include "uuids.h"
-#include "plejd_color_temperature.h"
+#include "color_temperature.h"
 #include "crypto.h"
 #include "plejd_state.h"
 
@@ -54,7 +54,17 @@ namespace {
 
 class Monitor {
 public:
-	static Monitor &Get() { return instance; }
+	Monitor(Plejd::Crypto &crypto, Plejd::Auth &auth) : mCrypto(crypto), mAuth(auth) {}
+	static Monitor &Get() { return *instance; }
+	static int Configure(Plejd::Crypto &crypto, Plejd::Auth &auth)
+	{
+		if (instance != nullptr) {
+			return -EALREADY;
+		}
+		static Monitor monitor(crypto, auth);
+		instance = &monitor;
+		return 0;
+	}
 	int WriteOutput(uint8_t address, bool on, bool set_level,
 				       uint8_t level);
 	int WriteColorTemperature(uint8_t address, uint16_t mireds);
@@ -134,7 +144,9 @@ private:
 	static void authentication_complete_cb(struct bt_conn *conn, int status)
 	{ Get().authentication_complete(conn, status); }
 
-	static Monitor instance;
+	static Monitor *instance;
+	Plejd::Crypto &mCrypto;
+	Plejd::Auth &mAuth;
 	struct bt_conn *plejd_conn{};
 	Plejd::GattHandles gatt_handles{};
 	bool monitor_active{};
@@ -171,7 +183,7 @@ private:
 	Plejd::State state;
 };
 
-Monitor Monitor::instance;
+Monitor *Monitor::instance;
 
 } // namespace
 
@@ -210,8 +222,12 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 	Monitor::Get().Disconnected(conn, reason);
 }
 
-int plejd_monitor_init(void)
+int plejd_monitor_init(Plejd::Crypto &crypto, Plejd::Auth &auth)
 {
+	int err = Monitor::Configure(crypto, auth);
+	if (err) {
+		return err;
+	}
 	return Monitor::Get().Init();
 }
 
@@ -299,8 +315,12 @@ bool Monitor::take_pending_scene_request(struct plejd_control_request *request)
 void Monitor::clear_pending_control_requests(void)
 {
 	k_mutex_lock(&pending_control_mutex, K_FOREVER);
-	memset(pending_control_requests, 0, sizeof(pending_control_requests));
-	memset(pending_scene_requests, 0, sizeof(pending_scene_requests));
+	for (auto &request : pending_control_requests) {
+		request = {};
+	}
+	for (auto &request : pending_scene_requests) {
+		request = false;
+	}
 	k_mutex_unlock(&pending_control_mutex);
 }
 
@@ -349,7 +369,7 @@ uint8_t Monitor::lastdata_notified(struct bt_conn *conn,
 		return BT_GATT_ITER_CONTINUE;
 	}
 
-	if (Plejd::Crypto::Instance().CryptLastdata(
+	if (mCrypto.CryptLastdata(
 		    bt_conn_get_dst(conn), static_cast<const uint8_t *>(data), length, decoded)) {
 		return BT_GATT_ITER_CONTINUE;
 	}
@@ -383,11 +403,12 @@ void Monitor::write_complete(struct bt_conn *conn, uint8_t err,
 
 int Monitor::start_lightlevel_poll(void)
 {
-	memset(&write_params, 0, sizeof(write_params));
-	write_params.func = write_complete_cb;
-	write_params.handle = gatt_handles.lightlevel;
-	write_params.data = &lightlevel_poll_value;
-	write_params.length = sizeof(lightlevel_poll_value);
+	write_params = {
+		.func = write_complete_cb,
+		.handle = gatt_handles.lightlevel,
+		.data = &lightlevel_poll_value,
+		.length = sizeof(lightlevel_poll_value),
+	};
 
 	int err = bt_gatt_write(plejd_conn, &write_params);
 	if (err) {
@@ -445,17 +466,18 @@ int Monitor::start_button_poll(void)
 		return 0;
 	}
 
-	if (Plejd::Crypto::Instance().CryptLastdata(
+	if (mCrypto.CryptLastdata(
 		    bt_conn_get_dst(plejd_conn), button_poll_payload,
 		    sizeof(button_poll_payload), encrypted_button_poll_payload)) {
 		return -EIO;
 	}
 
-	memset(&button_write_params, 0, sizeof(button_write_params));
-	button_write_params.func = button_poll_complete_cb;
-	button_write_params.handle = gatt_handles.data;
-	button_write_params.data = encrypted_button_poll_payload;
-	button_write_params.length = sizeof(encrypted_button_poll_payload);
+	button_write_params = {
+		.func = button_poll_complete_cb,
+		.handle = gatt_handles.data,
+		.data = encrypted_button_poll_payload,
+		.length = sizeof(encrypted_button_poll_payload),
+	};
 	button_poll_pending = true;
 
 	int err = bt_gatt_write(plejd_conn, &button_write_params);
@@ -506,7 +528,7 @@ void Monitor::start_next_temperature_read(void)
 		temperature_read_payload[4] =
 			(uint8_t)PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE;
 
-		if (Plejd::Crypto::Instance().CryptLastdata(
+		if (mCrypto.CryptLastdata(
 			    bt_conn_get_dst(plejd_conn), temperature_read_payload,
 			    sizeof(temperature_read_payload), encrypted_temperature_read_payload)) {
 			LOG_ERR("Could not encrypt initial Plejd temperature query for address %u",
@@ -514,15 +536,12 @@ void Monitor::start_next_temperature_read(void)
 			continue;
 		}
 
-		memset(&temperature_read_write_params, 0,
-		       sizeof(temperature_read_write_params));
-		temperature_read_write_params.func =
-			temperature_read_write_complete_cb;
-		temperature_read_write_params.handle = gatt_handles.data;
-		temperature_read_write_params.data =
-			encrypted_temperature_read_payload;
-		temperature_read_write_params.length =
-			sizeof(encrypted_temperature_read_payload);
+		temperature_read_write_params = {
+			.func = temperature_read_write_complete_cb,
+			.handle = gatt_handles.data,
+			.data = encrypted_temperature_read_payload,
+			.length = sizeof(encrypted_temperature_read_payload),
+		};
 
 		int err = bt_gatt_write(plejd_conn,
 					&temperature_read_write_params);
@@ -675,7 +694,7 @@ void Monitor::process_control_write(struct k_work *work)
 		length = 8U;
 	}
 
-	if (Plejd::Crypto::Instance().CryptLastdata(
+	if (mCrypto.CryptLastdata(
 		    bt_conn_get_dst(plejd_conn), control_write_payload, length,
 		    encrypted_control_write_payload)) {
 		if (request.set_scene) {
@@ -689,11 +708,12 @@ void Monitor::process_control_write(struct k_work *work)
 		return;
 	}
 
-	memset(&control_write_params, 0, sizeof(control_write_params));
-	control_write_params.func = control_write_complete_cb;
-	control_write_params.handle = gatt_handles.data;
-	control_write_params.data = encrypted_control_write_payload;
-	control_write_params.length = (uint16_t)length;
+	control_write_params = {
+		.func = control_write_complete_cb,
+		.handle = gatt_handles.data,
+		.data = encrypted_control_write_payload,
+		.length = static_cast<uint16_t>(length),
+	};
 	control_write_pending = true;
 
 	int err = bt_gatt_write(plejd_conn, &control_write_params);
@@ -862,13 +882,13 @@ int Monitor::ActivateScene(uint8_t scene_index)
 
 void Monitor::subscribe_lightlevel(uint16_t ccc_handle)
 {
-	memset(&lightlevel_subscribe_params, 0,
-	       sizeof(lightlevel_subscribe_params));
-	lightlevel_subscribe_params.notify = lightlevel_notified_cb;
-	lightlevel_subscribe_params.subscribe = lightlevel_subscribed_cb;
-	lightlevel_subscribe_params.value_handle = gatt_handles.lightlevel;
-	lightlevel_subscribe_params.ccc_handle = ccc_handle;
-	lightlevel_subscribe_params.value = BT_GATT_CCC_NOTIFY;
+	lightlevel_subscribe_params = {
+		.notify = lightlevel_notified_cb,
+		.subscribe = lightlevel_subscribed_cb,
+		.value_handle = gatt_handles.lightlevel,
+		.ccc_handle = ccc_handle,
+		.value = BT_GATT_CCC_NOTIFY,
+	};
 
 	int err = bt_gatt_subscribe(plejd_conn, &lightlevel_subscribe_params);
 	if (err) {
@@ -895,12 +915,13 @@ void Monitor::lastdata_subscribed(struct bt_conn *conn, uint8_t err,
 
 void Monitor::subscribe_lastdata(uint16_t ccc_handle)
 {
-	memset(&lastdata_subscribe_params, 0, sizeof(lastdata_subscribe_params));
-	lastdata_subscribe_params.notify = lastdata_notified_cb;
-	lastdata_subscribe_params.subscribe = lastdata_subscribed_cb;
-	lastdata_subscribe_params.value_handle = gatt_handles.lastdata;
-	lastdata_subscribe_params.ccc_handle = ccc_handle;
-	lastdata_subscribe_params.value = BT_GATT_CCC_NOTIFY;
+	lastdata_subscribe_params = {
+		.notify = lastdata_notified_cb,
+		.subscribe = lastdata_subscribed_cb,
+		.value_handle = gatt_handles.lastdata,
+		.ccc_handle = ccc_handle,
+		.value = BT_GATT_CCC_NOTIFY,
+	};
 
 	int err = bt_gatt_subscribe(plejd_conn, &lastdata_subscribe_params);
 	if (err) {
@@ -939,12 +960,13 @@ uint8_t Monitor::ccc_discovered(struct bt_conn *conn,
 
 void Monitor::start_lightlevel_subscription(void)
 {
-	memset(&discover_params, 0, sizeof(discover_params));
-	discover_params.uuid = &Plejd::Uuids::kCcc.uuid;
-	discover_params.func = ccc_discovered_cb;
-	discover_params.start_handle = gatt_handles.lightlevel + 1U;
-	discover_params.end_handle = gatt_handles.service_end;
-	discover_params.type = BT_GATT_DISCOVER_DESCRIPTOR;
+	discover_params = {
+		.uuid = &Plejd::Uuids::kCcc.uuid,
+		.func = ccc_discovered_cb,
+		.start_handle = static_cast<uint16_t>(gatt_handles.lightlevel + 1U),
+		.end_handle = gatt_handles.service_end,
+		.type = BT_GATT_DISCOVER_DESCRIPTOR,
+	};
 
 	int err = bt_gatt_discover(plejd_conn, &discover_params);
 	if (err) {
@@ -956,12 +978,13 @@ void Monitor::start_lightlevel_subscription(void)
 void Monitor::start_lastdata_subscription(void)
 {
 	discovering_lastdata_ccc = true;
-	memset(&discover_params, 0, sizeof(discover_params));
-	discover_params.uuid = &Plejd::Uuids::kCcc.uuid;
-	discover_params.func = ccc_discovered_cb;
-	discover_params.start_handle = gatt_handles.lastdata + 1U;
-	discover_params.end_handle = gatt_handles.service_end;
-	discover_params.type = BT_GATT_DISCOVER_DESCRIPTOR;
+	discover_params = {
+		.uuid = &Plejd::Uuids::kCcc.uuid,
+		.func = ccc_discovered_cb,
+		.start_handle = static_cast<uint16_t>(gatt_handles.lastdata + 1U),
+		.end_handle = gatt_handles.service_end,
+		.type = BT_GATT_DISCOVER_DESCRIPTOR,
+	};
 
 	int err = bt_gatt_discover(plejd_conn, &discover_params);
 	if (err) {
@@ -1018,7 +1041,7 @@ void Monitor::Connected(struct bt_conn *conn,
 	temperature_read_next_index = 0U;
 	monitor_active = false;
 
-	if (Plejd::Auth::Instance().Start(plejd_conn, gatt_handles.auth,
+	if (mAuth.Start(plejd_conn, gatt_handles.auth,
 					 gatt_handles.ping, authentication_complete_cb)) {
 		disconnect_current();
 	}
@@ -1032,7 +1055,7 @@ void Monitor::Disconnected(struct bt_conn *conn, uint8_t reason)
 		return;
 	}
 
-	Plejd::Auth::Instance().Cancel(conn);
+	mAuth.Cancel(conn);
 	monitor_active = false;
 	clear_pending_control_requests();
 	plejd_matter_set_reachable(false);

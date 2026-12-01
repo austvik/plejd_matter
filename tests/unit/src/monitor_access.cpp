@@ -17,7 +17,7 @@
 #include "matter/matter_bridge.h"
 #include "monitor.h"
 #include "plejd.h"
-#include "plejd_color_temperature.h"
+#include "plejd/color_temperature.h"
 #include "plejd/crypto.h"
 #include "plejd/plejd_state.h"
 
@@ -52,11 +52,6 @@ public:
 
 class MonitorTestAuth {
 public:
-	static MonitorTestAuth &Instance()
-	{
-		static MonitorTestAuth auth;
-		return auth;
-	}
 	int Start(struct bt_conn *conn, uint16_t auth_handle, uint16_t ping_handle,
 		  Auth::CompleteCallback complete)
 	{
@@ -91,6 +86,12 @@ public:
 #undef Discovery
 #undef Auth
 #undef State
+
+int test_monitor_init(Plejd::Crypto &crypto)
+{
+	static Plejd::MonitorTestAuth auth;
+	return plejd_monitor_init(crypto, auth);
+}
 
 namespace {
 struct MonitorTestAccess {

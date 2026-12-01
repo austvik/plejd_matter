@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -64,7 +65,7 @@ private:
 				      struct bt_gatt_discover_params *params);
 
 	static Discovery sInstance;
-	Device mDevices[kMaxDevices]{};
+	std::array<Device, kMaxDevices> mDevices{};
 	size_t mDeviceCount{};
 	bool mLimitLogged{};
 	struct bt_conn *mConn{};

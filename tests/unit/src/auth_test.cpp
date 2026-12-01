@@ -49,6 +49,7 @@ extern "C" psa_status_t __wrap_psa_hash_compute(psa_algorithm_t alg, const uint8
 
 static struct bt_conn *const conn = reinterpret_cast<struct bt_conn *>(0x1000);
 static struct bt_conn *const other_conn = reinterpret_cast<struct bt_conn *>(0x2000);
+static Plejd::Auth auth;
 
 static struct {
 	int write_calls;
@@ -57,6 +58,8 @@ static struct {
 	int read_result;
 	struct bt_gatt_write_params write;
 	struct bt_gatt_read_params read;
+	struct bt_gatt_write_params *write_params;
+	struct bt_gatt_read_params *read_params;
 	uint8_t write_data[KEY_SIZE];
 	uint16_t write_length;
 } gatt;
@@ -76,6 +79,7 @@ extern "C" int bt_gatt_write(struct bt_conn *c, struct bt_gatt_write_params *par
 		return gatt.write_result;
 	}
 	gatt.write = *params;
+	gatt.write_params = params;
 	/* Authentication clears its buffers after use, so keep a copy of the payload. */
 	gatt.write_length = params->length;
 	memcpy(gatt.write_data, params->data, params->length);
@@ -91,6 +95,7 @@ extern "C" int bt_gatt_read(struct bt_conn *c, struct bt_gatt_read_params *param
 		return gatt.read_result;
 	}
 	gatt.read = *params;
+	gatt.read_params = params;
 	return 0;
 }
 
@@ -106,13 +111,13 @@ static int restart_status;
 static void restart_on_done(struct bt_conn *c, int status)
 {
 	on_done(c, status);
-	restart_status = Plejd::Auth::Instance().Start(other_conn, AUTH_HANDLE,
+	restart_status = auth.Start(other_conn, AUTH_HANDLE,
 						      PING_HANDLE, on_done);
 }
 
 static void complete_write(struct bt_conn *c, uint8_t err)
 {
-	gatt.write.func(c, err, &gatt.write);
+	gatt.write.func(c, err, gatt.write_params);
 }
 
 /* Delivers a value in chunks, then the NULL-data notification that ends a read. */
@@ -121,16 +126,17 @@ static void complete_read(const uint8_t *data, size_t length, size_t chunk)
 	for (size_t off = 0; off < length; off += chunk) {
 		size_t n = MIN(chunk, length - off);
 
-		gatt.read.func(conn, 0, &gatt.read, data + off, n);
+		gatt.read.func(conn, 0, gatt.read_params, data + off, n);
 	}
-	gatt.read.func(conn, 0, &gatt.read, NULL, 0);
+	gatt.read.func(conn, 0, gatt.read_params, NULL, 0);
 }
 
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
-	Plejd::Auth::Instance().Cancel(conn);
+	auth.Cancel(conn);
+	auth.Cancel(other_conn);
 	memset(&gatt, 0, sizeof(gatt));
 	memset(&done, 0, sizeof(done));
 	hash_result = PSA_SUCCESS;
@@ -144,26 +150,49 @@ static void *suite_setup(void)
 
 ZTEST_SUITE(auth, NULL, suite_setup, before, NULL, NULL);
 
+ZTEST(auth, test_callbacks_route_to_independent_instances)
+{
+	Plejd::Auth other;
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	auto *first_write = gatt.write_params;
+	zassert_equal(other.Start(other_conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	auto *second_write = gatt.write_params;
+	zassert_not_equal(first_write, second_write);
+
+	first_write->func(conn, 0, first_write);
+	auto *first_read = gatt.read_params;
+	second_write->func(other_conn, 0, second_write);
+	auto *second_read = gatt.read_params;
+	zassert_not_equal(first_read, second_read);
+
+	second_read->func(other_conn, BT_ATT_ERR_UNLIKELY, second_read, NULL, 0);
+	zassert_equal(done.calls, 1);
+	zassert_equal(done.conn, other_conn);
+	first_read->func(conn, BT_ATT_ERR_UNLIKELY, first_read, NULL, 0);
+	zassert_equal(done.calls, 2);
+	zassert_equal(done.conn, conn);
+}
+
 /* Runs the handshake up to the point where the challenge read is requested. */
 static void start_until_challenge_read(void)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 	complete_write(conn, 0);
 	zassert_equal(gatt.read.single.handle, AUTH_HANDLE);
 }
 
 ZTEST(auth, test_rejects_invalid_arguments)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(NULL, AUTH_HANDLE, PING_HANDLE, on_done), -EINVAL);
-	zassert_equal(Plejd::Auth::Instance().Start(conn, 0, PING_HANDLE, on_done), -EINVAL);
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, 0, on_done), -EINVAL);
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, NULL), -EINVAL);
+	zassert_equal(auth.Start(NULL, AUTH_HANDLE, PING_HANDLE, on_done), -EINVAL);
+	zassert_equal(auth.Start(conn, 0, PING_HANDLE, on_done), -EINVAL);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, 0, on_done), -EINVAL);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, NULL), -EINVAL);
 	zassert_equal(gatt.write_calls, 0);
 }
 
 ZTEST(auth, test_full_handshake_succeeds)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 
 	/* Step 1: write 0x00 to the auth characteristic to request a challenge. */
 	zassert_equal(gatt.write.handle, AUTH_HANDLE);
@@ -196,24 +225,24 @@ ZTEST(auth, test_full_handshake_succeeds)
 
 ZTEST(auth, test_start_while_busy_is_rejected)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
-	zassert_equal(Plejd::Auth::Instance().Start(other_conn, AUTH_HANDLE, PING_HANDLE, on_done), -EBUSY);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(other_conn, AUTH_HANDLE, PING_HANDLE, on_done), -EBUSY);
 	zassert_equal(gatt.write_calls, 1);
 }
 
 ZTEST(auth, test_start_submit_failure_releases_state)
 {
 	gatt.write_result = -ENOMEM;
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), -ENOMEM);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), -ENOMEM);
 	zassert_equal(done.calls, 0);
 
 	gatt.write_result = 0;
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 }
 
 ZTEST(auth, test_write_error_fails_authentication)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 	complete_write(conn, BT_ATT_ERR_UNLIKELY);
 
 	zassert_equal(done.calls, 1);
@@ -223,7 +252,7 @@ ZTEST(auth, test_write_error_fails_authentication)
 ZTEST(auth, test_completion_can_start_another_authentication)
 {
 	restart_status = -1;
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE,
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE,
 						    restart_on_done), 0);
 	complete_write(conn, BT_ATT_ERR_UNLIKELY);
 
@@ -233,13 +262,13 @@ ZTEST(auth, test_completion_can_start_another_authentication)
 	zassert_equal(gatt.write_calls, 2);
 	complete_write(other_conn, 0);
 	zassert_equal(gatt.read_calls, 1);
-	Plejd::Auth::Instance().Cancel(other_conn);
+	auth.Cancel(other_conn);
 }
 
 ZTEST(auth, test_challenge_read_submit_failure)
 {
 	gatt.read_result = -ENOMEM;
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 	complete_write(conn, 0);
 
 	zassert_equal(done.calls, 1);
@@ -249,7 +278,7 @@ ZTEST(auth, test_challenge_read_submit_failure)
 ZTEST(auth, test_read_error_fails_authentication)
 {
 	start_until_challenge_read();
-	gatt.read.func(conn, BT_ATT_ERR_UNLIKELY, &gatt.read, NULL, 0);
+	gatt.read.func(conn, BT_ATT_ERR_UNLIKELY, gatt.read_params, NULL, 0);
 
 	zassert_equal(done.calls, 1);
 	zassert_equal(done.status, -EIO);
@@ -267,8 +296,8 @@ ZTEST(auth, test_short_challenge_is_rejected)
 ZTEST(auth, test_oversized_challenge_is_rejected)
 {
 	start_until_challenge_read();
-	gatt.read.func(conn, 0, &gatt.read, challenge, KEY_SIZE);
-	gatt.read.func(conn, 0, &gatt.read, challenge, 1);
+	gatt.read.func(conn, 0, gatt.read_params, challenge, KEY_SIZE);
+	gatt.read.func(conn, 0, gatt.read_params, challenge, 1);
 
 	zassert_equal(done.calls, 1);
 	zassert_equal(done.status, -EMSGSIZE);
@@ -335,20 +364,20 @@ ZTEST(auth, test_wrong_ping_reply_is_rejected)
 
 ZTEST(auth, test_cancel_stops_callbacks_and_allows_restart)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
-	Plejd::Auth::Instance().Cancel(conn);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	auth.Cancel(conn);
 
 	complete_write(conn, 0);
 	zassert_equal(done.calls, 0);
 	zassert_equal(gatt.read_calls, 0);
 
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 }
 
 ZTEST(auth, test_cancel_of_other_connection_is_ignored)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
-	Plejd::Auth::Instance().Cancel(other_conn);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	auth.Cancel(other_conn);
 
 	complete_write(conn, 0);
 	zassert_equal(gatt.read_calls, 1);
@@ -356,7 +385,7 @@ ZTEST(auth, test_cancel_of_other_connection_is_ignored)
 
 ZTEST(auth, test_callbacks_for_other_connection_are_ignored)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 	complete_write(other_conn, BT_ATT_ERR_UNLIKELY);
 
 	zassert_equal(done.calls, 0);
@@ -366,7 +395,7 @@ ZTEST(auth, test_callbacks_for_other_connection_are_ignored)
 ZTEST(auth, test_read_from_other_connection_is_ignored)
 {
 	start_until_challenge_read();
-	gatt.read.func(other_conn, BT_ATT_ERR_UNLIKELY, &gatt.read, NULL, 0);
+	gatt.read.func(other_conn, BT_ATT_ERR_UNLIKELY, gatt.read_params, NULL, 0);
 
 	zassert_equal(done.calls, 0);
 	complete_read(challenge, sizeof(challenge), KEY_SIZE);
@@ -375,7 +404,7 @@ ZTEST(auth, test_read_from_other_connection_is_ignored)
 
 ZTEST(auth, test_duplicate_write_completion_fails_authentication)
 {
-	zassert_equal(Plejd::Auth::Instance().Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 	complete_write(conn, 0);
 	zassert_equal(gatt.read_calls, 1);
 

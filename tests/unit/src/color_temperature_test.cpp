@@ -1,6 +1,6 @@
 #include <zephyr/ztest.h>
 
-#include "plejd_color_temperature.h"
+#include "plejd/color_temperature.h"
 
 ZTEST_SUITE(color_temperature, NULL, NULL, NULL, NULL, NULL);
 

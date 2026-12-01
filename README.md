@@ -85,15 +85,16 @@ Unrelated BLE advertisers are ignored.
 
 `plejd/discovery.cpp` scans for Plejd advertisers and discovers GATT characteristics.
 `plejd/auth.cpp` handles the challenge-response handshake, while `plejd/crypto.cpp` contains
-LastData cryptography and `plejd/uuids.cpp` the Plejd UUIDs. `device_map.cpp` exposes the generated
+LastData cryptography and `plejd/uuids.h` the Plejd UUIDs. `device_map.cpp` exposes the generated
 device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
 `plejd/monitor.cpp` handles polling, subscriptions, and queued encrypted light and
 thermostat controls;
 `plejd/plejd_thermostat.cpp` decodes thermostat state;
 `matter/plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
-`matter/plejd_bridge.cpp` holds its Matter-independent decisions (error mapping, level
-and mode conversion, setpoint limits and mapping validation). The Matter
+`matter/plejd_bridge.cpp` maps monitor errors, while mapped devices and scenes
+validate their own configuration. Thermostat setpoint calculations live in
+`matter/plejd_thermostat_setpoint.h`. The Matter
 device classes live under `matter/` in `plejd_light_device.h`, `plejd_scene_device.h` and
 `plejd_thermostat_device.h`, and their endpoint definitions in
 `plejd_matter_endpoints.h/.cpp`. Their providers live in
@@ -110,8 +111,8 @@ configuration.
 ## Backlog
 
 - Refactor the firmware toward consistent C++ rather than mixing C and C++.
-- Upgrade firmware and unit tests to C++23 when SDK and dependency compatibility
-  permits, using designated initializers where appropriate.
+- Upgrade firmware and unit tests from C++20 to C++23 when the Matter SDK
+  supports it.
 - Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests: endpoint creation and startup glue left in
   `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.

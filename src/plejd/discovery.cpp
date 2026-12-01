@@ -65,7 +65,7 @@ Plejd::Discovery::Device *Plejd::Discovery::GetDevice(const bt_addr_le_t *addr)
 		}
 	}
 
-	if (mDeviceCount == ARRAY_SIZE(mDevices)) {
+	if (mDeviceCount == mDevices.size()) {
 		if (!mLimitLogged) {
 			LOG_WRN("BLE discovery list full; ignoring further devices");
 			mLimitLogged = true;
@@ -114,12 +114,13 @@ void Plejd::Discovery::OnConnected(struct bt_conn *conn, uint8_t conn_err)
 	mGattHandles = {};
 	LOG_INF("Connected to P mesh; discovering Plejd GATT service");
 
-	mDiscoverParams = {};
-	mDiscoverParams.uuid = &Plejd::Uuids::kService.uuid;
-	mDiscoverParams.func = GattDiscovered;
-	mDiscoverParams.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
-	mDiscoverParams.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
-	mDiscoverParams.type = BT_GATT_DISCOVER_PRIMARY;
+	mDiscoverParams = {
+		.uuid = &Plejd::Uuids::kService.uuid,
+		.func = GattDiscovered,
+		.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE,
+		.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE,
+		.type = BT_GATT_DISCOVER_PRIMARY,
+	};
 
 	int err = bt_gatt_discover(conn, &mDiscoverParams);
 	if (err) {

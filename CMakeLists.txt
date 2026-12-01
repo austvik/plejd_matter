@@ -38,7 +38,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 project(plejd_matter_gateway)
 
-include(${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/config/nrfconnect/app/enable-gnu-std.cmake)
+# Do not include Matter's enable-gnu-std.cmake: it overrides Zephyr's C++20 selection.
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/source_common.cmake)
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/data_model.cmake)
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/zap_helpers.cmake)
@@ -151,7 +151,6 @@ target_sources(app PRIVATE
 	src/plejd/monitor.cpp
 	src/plejd/crypto.cpp
 	src/plejd/plejd_state.cpp
-	src/plejd/uuids.cpp
 	src/watchdog.cpp
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_manager.cpp"
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_storage_manager.cpp"

@@ -7,20 +7,23 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 
-extern "C" {
 #include "matter/matter_bridge.h"
 #include "plejd.h"
 
+extern "C" {
 void test_monitor_reset(void);
-void test_crypto_forget_key(void);
 }
 
 #include "plejd/auth.h"
 #include "plejd/crypto.h"
 #include "monitor.h"
 
+void test_crypto_forget_key(Plejd::Crypto &crypto);
+int test_monitor_init(Plejd::Crypto &crypto);
+
 namespace {
 
+Plejd::Crypto crypto;
 constexpr uint8_t kDimmable = 11;
 constexpr uint8_t kTunable = 29;
 constexpr uint8_t kThermostat = 36;
@@ -91,7 +94,7 @@ struct {
 void *setup(void)
 {
 	zassert_equal(psa_crypto_init(), PSA_SUCCESS);
-	zassert_equal(plejd_monitor_init(), 0);
+	zassert_equal(test_monitor_init(crypto), 0);
 	return NULL;
 }
 
@@ -99,8 +102,8 @@ void before(void *)
 {
 	memset(&fake, 0, sizeof(fake));
 	test_monitor_reset();
-	test_crypto_forget_key();
-	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
+	test_crypto_forget_key(crypto);
+	zassert_equal(crypto.Init(), 0);
 }
 
 void run_work()
@@ -124,7 +127,7 @@ Plejd::GattHandles handles()
 /* XOR keystream: encrypting twice yields the original bytes. */
 void crypt(const uint8_t *in, size_t length, uint8_t *out)
 {
-	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&peer, in, length, out), 0);
+	zassert_equal(crypto.CryptLastdata(&peer, in, length, out), 0);
 }
 
 /* Decrypts the n-th write the monitor made to the data characteristic. */
@@ -291,11 +294,12 @@ int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 	return 0;
 }
 
+}
+
 void plejd_matter_set_reachable(bool reachable)
 {
 	fake.reachable_calls++;
 	fake.reachable = reachable;
-}
 }
 
 ZTEST_SUITE(monitor, NULL, setup, before, NULL, NULL);
@@ -543,7 +547,7 @@ ZTEST(monitor, test_temperature_query_encryption_failure_is_skipped)
 	bring_up_monitor();
 	bring_up_lastdata();
 	fake.write_count = 0;
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	fake.lastdata_params->subscribe(conn, 0, fake.lastdata_params);
 	zassert_equal(fake.write_count, 0);
 }
@@ -661,7 +665,7 @@ ZTEST(monitor, test_lastdata_notification_is_dropped_when_decryption_fails)
 
 	bring_up_monitor();
 	bring_up_lastdata();
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
 				     sizeof(data));
 	zassert_equal(fake.lastdata_calls, 0);
@@ -756,7 +760,7 @@ ZTEST(monitor, test_button_poll_encryption_failure_is_reported_not_sent)
 	fake.lastdata_button_event = true;
 	crypt(plain, sizeof(plain), cipher);
 	/* Decryption works for the notification, then the key disappears. */
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, cipher,
 				     sizeof(cipher));
 	zassert_equal(fake.write_count, 0);
@@ -1098,13 +1102,13 @@ ZTEST(monitor, test_scene_queue_failure_does_not_block_later_requests)
 ZTEST(monitor, test_encryption_failure_drops_only_that_request)
 {
 	bring_up_monitor();
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	plejd_monitor_write_output(kDimmable, true, false, 0);
 	plejd_monitor_activate_scene(7);
 	run_work();
 	zassert_equal(fake.write_count, 0);
 
-	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
+	zassert_equal(crypto.Init(), 0);
 	plejd_monitor_write_output(kTunable, true, false, 0);
 	run_work();
 	zassert_equal(fake.write_count, 1);

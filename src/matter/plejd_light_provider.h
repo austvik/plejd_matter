@@ -44,7 +44,7 @@ public:
 				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 			}
 			const uint8_t matterLevel = *buffer;
-			const uint8_t plejdLevel = Plejd::Bridge::MatterLevelToPlejd(matterLevel);
+			const uint8_t plejdLevel = MatterLevelToPlejd(matterLevel);
 			LOG_INF("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
 				mAddress, mOnOff, matterLevel, plejdLevel);
 			return MapMonitorError(plejd_monitor_write_output(
@@ -104,6 +104,11 @@ public:
 	}
 
 private:
+	static uint8_t MatterLevelToPlejd(uint8_t matterLevel)
+	{
+		return static_cast<uint8_t>((static_cast<uint16_t>(matterLevel) * 255U) / 254U);
+	}
+
 	uint8_t mAddress;
 	bool mDimmable;
 	bool mTunableWhite;

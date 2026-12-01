@@ -30,6 +30,7 @@ target_sources(app PRIVATE
 	src/plejd_light_device_test.cpp
 	src/plejd_scene_device_test.cpp
 	src/plejd_thermostat_device_test.cpp
+	src/plejd_thermostat_setpoint_test.cpp
 	src/plejd_provider_test.cpp
 	src/plejd_groups_handler_test.cpp
 	src/auth_test.cpp
@@ -53,7 +54,6 @@ target_sources(app PRIVATE
 	${PLEJD_SRC}/plejd/crypto.cpp
 	${PLEJD_SRC}/plejd/plejd_state.cpp
 	${PLEJD_SRC}/plejd/plejd_thermostat.cpp
-	${PLEJD_SRC}/plejd/uuids.cpp
 )
 
 # Lets tests force PSA calls to fail.

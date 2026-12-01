@@ -57,3 +57,121 @@ ZTEST(device_map, test_find_scene_button)
 	zassert_is_null(Plejd::DeviceMap::FindSceneButton(31, 0));
 	zassert_is_null(Plejd::DeviceMap::FindSceneButton(99, 2));
 }
+
+static Plejd::DeviceMap::Device light(void)
+{
+	Plejd::DeviceMap::Device entry = {};
+
+	entry.address = 11;
+	entry.name = "Ceiling";
+	entry.room = "Living";
+	entry.dimmable = 1;
+	entry.endpoint_id = 5;
+	return entry;
+}
+
+static Plejd::DeviceMap::Device thermostat(void)
+{
+	Plejd::DeviceMap::Device entry = {};
+
+	entry.address = 36;
+	entry.name = "Floor";
+	entry.thermostat = 1;
+	entry.min_heat_setpoint_centi = 1500;
+	entry.max_heat_setpoint_centi = 2700;
+	entry.endpoint_id = 6;
+	return entry;
+}
+
+static Plejd::DeviceMap::Device tunable(void)
+{
+	Plejd::DeviceMap::Device entry = light();
+
+	entry.tunable_white = 1;
+	entry.color_temp_min_mireds = 250;
+	entry.color_temp_max_mireds = 455;
+	return entry;
+}
+
+ZTEST(device_map, test_valid_devices_are_accepted)
+{
+	Plejd::DeviceMap::Device entry = light();
+
+	zassert_true(entry.Validate(2, false));
+	entry = thermostat();
+	zassert_true(entry.Validate(2, false));
+	entry = tunable();
+	zassert_true(entry.Validate(2, false));
+	entry = light();
+	entry.dimmable = 0;
+	zassert_true(entry.Validate(2, false));
+}
+
+ZTEST(device_map, test_invalid_device_identity_is_rejected)
+{
+	Plejd::DeviceMap::Device entry = light();
+
+	zassert_false(entry.Validate(2, true));
+	entry.address = 0;
+	zassert_false(entry.Validate(2, false));
+	entry = light();
+	entry.name = NULL;
+	zassert_false(entry.Validate(2, false));
+	entry.name = "";
+	zassert_false(entry.Validate(2, false));
+}
+
+ZTEST(device_map, test_endpoint_ids_must_increase)
+{
+	Plejd::DeviceMap::Device entry = light();
+
+	zassert_false(entry.Validate(5, false));
+	zassert_false(entry.Validate(6, false));
+	zassert_true(entry.Validate(4, false));
+}
+
+ZTEST(device_map, test_invalid_thermostats_are_rejected)
+{
+	Plejd::DeviceMap::Device entry = thermostat();
+
+	entry.dimmable = 1;
+	zassert_false(entry.Validate(2, false));
+	entry = thermostat();
+	entry.tunable_white = 1;
+	zassert_false(entry.Validate(2, false));
+	entry = thermostat();
+	entry.min_heat_setpoint_centi = entry.max_heat_setpoint_centi;
+	zassert_false(entry.Validate(2, false));
+}
+
+ZTEST(device_map, test_invalid_tunable_white_lights_are_rejected)
+{
+	Plejd::DeviceMap::Device entry = tunable();
+
+	entry.dimmable = 0;
+	zassert_false(entry.Validate(2, false));
+	entry = tunable();
+	entry.color_temp_min_mireds = 0;
+	zassert_false(entry.Validate(2, false));
+	entry = tunable();
+	entry.color_temp_min_mireds = entry.color_temp_max_mireds;
+	zassert_false(entry.Validate(2, false));
+}
+
+ZTEST(device_map, test_scene_validation)
+{
+	Plejd::DeviceMap::Scene scene = { 3, "scene-3", "Evening", 20 };
+
+	zassert_true(scene.Validate(10, false));
+	zassert_false(scene.Validate(10, true));
+	zassert_false(scene.Validate(20, false));
+	scene.id = NULL;
+	zassert_false(scene.Validate(10, false));
+	scene.id = "";
+	zassert_false(scene.Validate(10, false));
+	scene.id = "scene-3";
+	scene.name = NULL;
+	zassert_false(scene.Validate(10, false));
+	scene.name = "";
+	zassert_false(scene.Validate(10, false));
+}

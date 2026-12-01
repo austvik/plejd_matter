@@ -7,6 +7,7 @@
 
 #include "matter/matter_bridge.h"
 #include "plejd.h"
+#include "plejd/auth.h"
 #include "plejd/crypto.h"
 #include "watchdog.h"
 
@@ -22,7 +23,9 @@ int main(void)
 		LOG_ERR("PSA Crypto initialization failed: %d", psa_err);
 		return -EIO;
 	}
-	if (Plejd::Crypto::Instance().Init()) {
+	static Plejd::Crypto crypto;
+	static Plejd::Auth auth;
+	if (crypto.Init()) {
 		return -EIO;
 	}
 
@@ -32,7 +35,7 @@ int main(void)
 		return err;
 	}
 
-	err = plejd_matter_start();
+	err = plejd_matter_start(crypto, auth);
 	if (err) {
 		LOG_ERR("Matter gateway stopped: %d", err);
 		return err;

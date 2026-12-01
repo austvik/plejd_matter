@@ -4,6 +4,7 @@
 #include <zephyr/ztest.h>
 
 #include "watchdog.h"
+#include "matter/matter_bridge.h"
 
 extern "C" {
 void test_watchdog_reset(void);
@@ -12,7 +13,6 @@ void test_watchdog_set_device_ready(bool ready);
 int task_wdt_init(const struct device *hw_wdt);
 int task_wdt_add(uint32_t reload_period, void (*callback)(int, void *), void *user_data);
 int task_wdt_feed(int channel_id);
-void plejd_matter_heartbeat(void);
 }
 
 #define HEARTBEAT_PERIOD_MS 5000
@@ -57,7 +57,7 @@ extern "C" int task_wdt_feed(int channel_id)
 	return 0;
 }
 
-extern "C" void plejd_matter_heartbeat(void)
+void plejd_matter_heartbeat(void)
 {
 	fake.matter_heartbeats++;
 }

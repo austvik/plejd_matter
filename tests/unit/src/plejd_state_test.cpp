@@ -5,10 +5,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 
-extern "C" {
 #include "matter/matter_bridge.h"
 #include "plejd.h"
-}
 
 #include "plejd/plejd_state.h"
 
@@ -99,7 +97,6 @@ int lastdata(uint8_t address, uint16_t command, const uint8_t *payload,
 
 } // namespace
 
-extern "C" {
 void plejd_matter_update_output(uint8_t address, bool on, uint8_t level,
 				bool update_level)
 {
@@ -133,7 +130,6 @@ void plejd_matter_update_scene(uint8_t scene_index, bool active)
 	if (scene_count < kMaxCalls) {
 		scenes[scene_count++] = { scene_index, active };
 	}
-}
 }
 
 ZTEST_SUITE(plejd_state, NULL, setup, before, NULL, NULL);

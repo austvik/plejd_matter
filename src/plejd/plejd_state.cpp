@@ -6,7 +6,7 @@
 #include "device_map.h"
 #include "matter/matter_bridge.h"
 #include "plejd.h"
-#include "plejd_color_temperature.h"
+#include "color_temperature.h"
 #include "plejd_state.h"
 
 LOG_MODULE_REGISTER(plejd_state, LOG_LEVEL_INF);
