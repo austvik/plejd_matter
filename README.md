@@ -55,7 +55,7 @@ using Plejd's packed state for local temperature, heating setpoint, operating
 mode, and heating state. Setpoint and Off/Heat writes are sent through Plejd's
 thermostat commands. Their Groups cluster uses the same zero-membership
 behavior as lights. PWM-regulated climate outputs are not yet supported.
-Bridged endpoints report Plejd as the vendor, a type-specific product name,
+Bridged endpoints report Plejd Matter Bridge as the vendor, a type-specific product name,
 and the stable bridge ID as the serial number; diagnostics do not include the
 physical product model or serial number.
 Light commissioning, state reporting, and controls have been verified on
@@ -85,15 +85,18 @@ Unrelated BLE advertisers are ignored.
 
 `plejd/discovery.cpp` scans for Plejd advertisers and discovers GATT characteristics.
 `plejd/auth.cpp` handles the challenge-response handshake, while `plejd/crypto.cpp` contains
-LastData cryptography and `plejd/uuids.cpp` the Plejd UUIDs. `device_map.cpp` exposes the generated
-device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
+LastData cryptography and `plejd/uuids.h` the Plejd UUIDs. `device_map.cpp` exposes the generated
+device and room mapping. `scripts/generate_plejd_config.py` generates the C++
+configuration source and device-map header from local Plejd data.
+`plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
 `plejd/monitor.cpp` handles polling, subscriptions, and queued encrypted light and
 thermostat controls;
 `plejd/plejd_thermostat.cpp` decodes thermostat state;
 `matter/plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
-`matter/plejd_bridge.cpp` holds its Matter-independent decisions (error mapping, level
-and mode conversion, setpoint limits and mapping validation). The Matter
+`matter/plejd_matter_startup.h` coordinates bridge, monitor and discovery startup;
+Mapped devices and scenes validate their own configuration. Thermostat setpoint calculations live in
+`matter/plejd_thermostat_setpoint.h`. The Matter
 device classes live under `matter/` in `plejd_light_device.h`, `plejd_scene_device.h` and
 `plejd_thermostat_device.h`, and their endpoint definitions in
 `plejd_matter_endpoints.h/.cpp`. Their providers live in
@@ -109,12 +112,9 @@ configuration.
 
 ## Backlog
 
-- Refactor the firmware toward consistent C++ rather than mixing C and C++.
-- Upgrade firmware and unit tests to C++23 when SDK and dependency compatibility
-  permits, using designated initializers where appropriate.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: endpoint creation and startup glue left in
-  `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
+- Add more firmware unit tests: endpoint creation and Matter server integration
+  in `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
 - Add fuzz testing of the parsers that handle untrusted input, such as
   `Plejd::State::HandleLightlevel`, `Plejd::State::HandleLastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on

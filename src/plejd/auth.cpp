@@ -7,33 +7,23 @@
 #include <zephyr/random/random.h>
 
 #include "auth.h"
-#include "plejd.h"
 #include "crypto.h"
-
-extern "C" {
 #include "plejd_config.h"
-}
 
 LOG_MODULE_REGISTER(plejd_auth, LOG_LEVEL_INF);
-
-Plejd::Auth Plejd::Auth::sInstance;
-
-Plejd::Auth &Plejd::Auth::Instance()
-{
-	return sInstance;
-}
 
 void Plejd::Auth::WriteComplete(struct bt_conn *conn, uint8_t err,
 				struct bt_gatt_write_params *params)
 {
-	Instance().OnWriteComplete(conn, err, params);
+	CONTAINER_OF(params, Auth, mWriteParams)->OnWriteComplete(conn, err, params);
 }
 
 uint8_t Plejd::Auth::ReadComplete(struct bt_conn *conn, uint8_t err,
 				  struct bt_gatt_read_params *params,
 				  const void *data, uint16_t length)
 {
-	return Instance().OnReadComplete(conn, err, params, data, length);
+	return CONTAINER_OF(params, Auth, mReadParams)->OnReadComplete(conn, err, params,
+								      data, length);
 }
 
 void Plejd::Auth::Finish(int status)
@@ -64,7 +54,7 @@ int Plejd::Auth::CalculateResponse(
 	psa_status_t status;
 
 	for (size_t i = 0; i < sizeof(input); i++) {
-		input[i] = plejd_crypto_key[i] ^ challenge[i];
+		input[i] = Config::kCryptoKey[i] ^ challenge[i];
 	}
 
 	status = psa_hash_compute(PSA_ALG_SHA_256, input, sizeof(input), digest,
@@ -132,11 +122,12 @@ void Plejd::Auth::OnWriteComplete(struct bt_conn *conn, uint8_t err,
 int Plejd::Auth::StartWrite(uint16_t handle, const uint8_t *data, uint16_t length,
 			    WriteStage stage)
 {
-	mWriteParams = {};
-	mWriteParams.func = WriteComplete;
-	mWriteParams.handle = handle;
-	mWriteParams.data = data;
-	mWriteParams.length = length;
+	mWriteParams = {
+		.func = WriteComplete,
+		.handle = handle,
+		.data = data,
+		.length = length,
+	};
 	mWriteStage = stage;
 
 	int err = bt_gatt_write(mConn, &mWriteParams);
@@ -222,11 +213,14 @@ uint8_t Plejd::Auth::OnReadComplete(struct bt_conn *conn, uint8_t err,
 
 int Plejd::Auth::StartRead(uint16_t handle, ReadStage stage)
 {
-	mReadParams = {};
-	mReadParams.func = ReadComplete;
-	mReadParams.handle_count = 1;
-	mReadParams.single.handle = handle;
-	mReadParams.single.offset = 0;
+	mReadParams = {
+		.func = ReadComplete,
+		.handle_count = 1,
+		.single = {
+			.handle = handle,
+			.offset = 0,
+		},
+	};
 	mReadBufferLength = 0;
 	memset(mReadBuffer, 0, sizeof(mReadBuffer));
 	mReadStage = stage;

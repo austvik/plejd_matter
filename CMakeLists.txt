@@ -28,8 +28,31 @@ else()
 		RESULT_VARIABLE PLEJD_NRF_PATCH_REVERSE_CHECK_RESULT
 	)
 	if(NOT PLEJD_NRF_PATCH_REVERSE_CHECK_RESULT EQUAL 0)
-		message(FATAL_ERROR
-			"The NCS submodule does not match the Plejd Matter bridge patch.")
+		# Upgrade the earlier version of this patch without reverting other SDK changes.
+		file(READ "${PLEJD_NRF_MATTER_PATCH}" PLEJD_NRF_PATCH_CONTENT)
+		string(REPLACE "\"Plejd Matter Bridge\"" "\"Plejd\""
+			PLEJD_NRF_OLD_PATCH_CONTENT "${PLEJD_NRF_PATCH_CONTENT}")
+		set(PLEJD_NRF_OLD_PATCH "${CMAKE_CURRENT_BINARY_DIR}/plejd-nrf-old.patch")
+		file(WRITE "${PLEJD_NRF_OLD_PATCH}" "${PLEJD_NRF_OLD_PATCH_CONTENT}")
+		execute_process(
+			COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+				apply --reverse --check "${PLEJD_NRF_OLD_PATCH}"
+			RESULT_VARIABLE PLEJD_NRF_OLD_PATCH_CHECK_RESULT
+		)
+		if(NOT PLEJD_NRF_OLD_PATCH_CHECK_RESULT EQUAL 0)
+			message(FATAL_ERROR
+				"The NCS submodule does not match the Plejd Matter bridge patch.")
+		endif()
+		execute_process(
+			COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+				apply --unidiff-zero "${CMAKE_CURRENT_SOURCE_DIR}/patches/nrf-matter-vendor-upgrade.patch"
+			RESULT_VARIABLE PLEJD_NRF_UPGRADE_RESULT
+			ERROR_VARIABLE PLEJD_NRF_UPGRADE_ERROR
+		)
+		if(NOT PLEJD_NRF_UPGRADE_RESULT EQUAL 0)
+			message(FATAL_ERROR
+				"Could not upgrade the Plejd Matter bridge patch: ${PLEJD_NRF_UPGRADE_ERROR}")
+		endif()
 	endif()
 endif()
 
@@ -38,7 +61,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 project(plejd_matter_gateway)
 
-include(${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/config/nrfconnect/app/enable-gnu-std.cmake)
+# Do not include Matter's enable-gnu-std.cmake: it overrides Zephyr's C++20 selection.
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/source_common.cmake)
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/data_model.cmake)
 include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/zap_helpers.cmake)
@@ -46,7 +69,7 @@ include(${ZEPHYR_NRF_MODULE_DIR}/samples/matter/common/cmake/zap_helpers.cmake)
 set(PLEJD_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(PLEJD_ZAP_FILE "${PLEJD_GENERATED_DIR}/bridge.zap")
 set(PLEJD_CONFIG_HEADER "${PLEJD_GENERATED_DIR}/plejd_config.h")
-set(PLEJD_CONFIG_SOURCE "${PLEJD_GENERATED_DIR}/plejd_config.c")
+set(PLEJD_CONFIG_SOURCE "${PLEJD_GENERATED_DIR}/plejd_config.cpp")
 set(PLEJD_DEVICE_MAP_HEADER "${PLEJD_GENERATED_DIR}/device_map_data.h")
 set(PLEJD_ZAPGEN_DIR
 	"${CMAKE_BINARY_DIR}/gen/matter-data-model-zapgen/zapgen/app-templates")
@@ -144,14 +167,12 @@ target_sources(app PRIVATE
 	src/device_map.cpp
 	src/plejd/discovery.cpp
 	src/main.cpp
-	src/matter/plejd_bridge.cpp
 	src/matter/plejd_matter_endpoints.cpp
 	src/matter/plejd_matter.cpp
 	src/plejd/plejd_thermostat.cpp
 	src/plejd/monitor.cpp
 	src/plejd/crypto.cpp
 	src/plejd/plejd_state.cpp
-	src/plejd/uuids.cpp
 	src/watchdog.cpp
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_manager.cpp"
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_storage_manager.cpp"

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -23,7 +24,9 @@ public:
 	using ReadyCallback = void (*)(struct bt_conn *conn, const GattHandles *handles);
 	using DisconnectedCallback = void (*)(struct bt_conn *conn, uint8_t reason);
 
-	static Discovery &Instance();
+	Discovery() = default;
+	Discovery(const Discovery &) = delete;
+	Discovery &operator=(const Discovery &) = delete;
 	int Init(ReadyCallback ready, DisconnectedCallback disconnected);
 	int Start();
 	void Disconnect(struct bt_conn *conn);
@@ -40,10 +43,6 @@ private:
 		char name[kDeviceNameLength];
 		bool connection_attempted;
 	};
-
-	Discovery() = default;
-	Discovery(const Discovery &) = delete;
-	Discovery &operator=(const Discovery &) = delete;
 
 	Device *GetDevice(const bt_addr_le_t *addr);
 	void StartScan();
@@ -63,8 +62,9 @@ private:
 	static uint8_t GattDiscovered(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 				      struct bt_gatt_discover_params *params);
 
-	static Discovery sInstance;
-	Device mDevices[kMaxDevices]{};
+	// Zephyr's callbacks have no user context; the initialized instance must outlive them.
+	static Discovery *sActive;
+	std::array<Device, kMaxDevices> mDevices{};
 	size_t mDeviceCount{};
 	bool mLimitLogged{};
 	struct bt_conn *mConn{};

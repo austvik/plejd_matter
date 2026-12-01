@@ -17,6 +17,8 @@ struct Device {
 	int16_t min_heat_setpoint_centi;
 	int16_t max_heat_setpoint_centi;
 	uint16_t endpoint_id;
+
+	bool Validate(uint16_t last_endpoint_id, bool address_in_use) const;
 };
 
 struct Scene {
@@ -24,6 +26,8 @@ struct Scene {
 	const char *id;
 	const char *name;
 	uint16_t endpoint_id;
+
+	bool Validate(uint16_t last_endpoint_id, bool index_in_use) const;
 };
 
 struct SceneButton {

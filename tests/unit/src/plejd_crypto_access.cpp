@@ -2,9 +2,8 @@
 
 namespace Plejd {
 struct CryptoTestAccess {
-	static void ForgetKey()
+	static void ForgetKey(Crypto &crypto)
 	{
-		auto &crypto = Crypto::Instance();
 		if (crypto.mKeyId != 0) {
 			psa_destroy_key(crypto.mKeyId);
 		}
@@ -13,7 +12,7 @@ struct CryptoTestAccess {
 };
 } // namespace Plejd
 
-extern "C" void test_crypto_forget_key()
+void test_crypto_forget_key(Plejd::Crypto &crypto)
 {
-	Plejd::CryptoTestAccess::ForgetKey();
+	Plejd::CryptoTestAccess::ForgetKey(crypto);
 }

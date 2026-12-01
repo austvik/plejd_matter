@@ -5,8 +5,8 @@
 
 #include "device_map.h"
 #include "matter/matter_bridge.h"
-#include "plejd.h"
-#include "plejd_color_temperature.h"
+#include "protocol.h"
+#include "color_temperature.h"
 #include "plejd_state.h"
 
 LOG_MODULE_REGISTER(plejd_state, LOG_LEVEL_INF);
@@ -150,7 +150,7 @@ bool Plejd::State::ButtonWasDoubleClicked(uint8_t address, uint8_t button)
 		if (tracked.address == address && tracked.button == button) {
 			bool double_click =
 				now - tracked.last_press_ms <=
-				PLEJD_DOUBLE_CLICK_WINDOW_MS;
+				Plejd::Protocol::kDoubleClickWindowMs;
 
 			tracked.last_press_ms = now;
 			return double_click;
@@ -188,7 +188,7 @@ static bool extract_white_balance(const uint8_t *decoded, size_t length,
 			LOG_WRN("Truncated Plejd LastData mini-package payload");
 			return false;
 		}
-		if (type == PLEJD_MINIPKG_WHITEBALANCE &&
+		if (type == Plejd::Protocol::kMinipkgWhitebalance &&
 		    payload_length == sizeof(*kelvin)) {
 			*kelvin = (static_cast<uint16_t>(decoded[offset]) << 8) |
 				  decoded[offset + 1U];
@@ -209,7 +209,13 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 		return;
 	}
 
-	uint16_t mireds = plejd_kelvin_to_mireds(kelvin);
+	const auto temperature = Plejd::ColorTemperature::FromKelvin(kelvin);
+	if (!temperature) {
+		LOG_WRN("Ignoring unrepresentable Plejd color temperature: address %u kelvin %u",
+			address, kelvin);
+		return;
+	}
+	uint16_t mireds = temperature->ToMireds();
 
 	if (mireds < device->color_temp_min_mireds ||
 	    mireds > device->color_temp_max_mireds) {
@@ -227,9 +233,9 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 
 void Plejd::State::ReportThermostatLastdata(uint8_t address,
 					   const uint8_t *decoded,
-					   uint16_t command, uint16_t length)
+					   Protocol::Command command, uint16_t length)
 {
-	if (command != PLEJD_CMD_OUTPUT_STATE_AND_LEVEL || length < 8U) {
+	if (command != Plejd::Protocol::Command::kOutputStateAndLevel || length < 8U) {
 		return;
 	}
 
@@ -245,13 +251,13 @@ void Plejd::State::ReportThermostatLastdata(uint8_t address,
 
 int Plejd::State::HandleLightlevel(const uint8_t *bytes, uint16_t length)
 {
-	if (length == 0U || length % PLEJD_LIGHTLEVEL_RECORD_SIZE != 0U) {
+	if (length == 0U || length % Plejd::Protocol::kLightlevelRecordSize != 0U) {
 		LOG_WRN("Unexpected light-level notification length: %u", length);
 		return -EMSGSIZE;
 	}
 
 	for (size_t offset = 0; offset < length;
-	     offset += PLEJD_LIGHTLEVEL_RECORD_SIZE) {
+	     offset += Plejd::Protocol::kLightlevelRecordSize) {
 		uint8_t address = bytes[offset];
 		const Plejd::DeviceMap::Device *device =
 			Plejd::DeviceMap::FindDevice(address);
@@ -302,10 +308,11 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		return -EPROTO;
 	}
 
-	uint16_t command = (static_cast<uint16_t>(decoded[3]) << 8) | decoded[4];
+	const uint16_t commandValue = (static_cast<uint16_t>(decoded[3]) << 8) | decoded[4];
+	const auto command = static_cast<Protocol::Command>(commandValue);
 	LOG_DBG("Plejd LastData address=%u command=0x%04x",
-		decoded[0], command);
-	if (command == PLEJD_CMD_SCENE) {
+		decoded[0], static_cast<unsigned int>(commandValue));
+	if (command == Plejd::Protocol::Command::kScene) {
 		if (length < 6U) {
 			LOG_WRN("Short Plejd scene event: %u bytes", length);
 			return -EMSGSIZE;
@@ -321,7 +328,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE) {
+	if (command == Plejd::Protocol::Command::kTunableWhiteTemperature) {
 		LOG_INF("Plejd tunable-white response address=%u type=%u length=%u",
 			decoded[0], decoded[2], length);
 		if (length == 7U) {
@@ -337,7 +344,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == PLEJD_CMD_OUTPUT_SET) {
+	if (command == Plejd::Protocol::Command::kOutputSet) {
 		uint16_t kelvin;
 
 		if (extract_white_balance(decoded, length, &kelvin)) {
@@ -355,7 +362,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == PLEJD_CMD_EVENT_FIRED) {
+	if (command == Plejd::Protocol::Command::kEventFired) {
 		if (length < 7U) {
 			LOG_WRN("Short Plejd button event: %u bytes", length);
 			return -EMSGSIZE;
@@ -389,9 +396,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		return 0;
 	}
 
-	if (command == PLEJD_CMD_GROUP_OUTPUT_STATE ||
-	    command == PLEJD_CMD_GROUP_OUTPUT_STATE_AND_LEVEL ||
-	    command == PLEJD_CMD_OUTPUT_STATE_AND_LEVEL) {
+	if (command == Plejd::Protocol::Command::kGroupOutputState ||
+	    command == Plejd::Protocol::Command::kGroupOutputStateAndLevel ||
+	    command == Plejd::Protocol::Command::kOutputStateAndLevel) {
 		if (length < 6U) {
 			LOG_WRN("Short Plejd output-state event: %u bytes", length);
 			return -EMSGSIZE;
@@ -414,7 +421,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		bool on = decoded[5] != 0U;
 		bool dim_available =
-			command != PLEJD_CMD_GROUP_OUTPUT_STATE && length >= 8U;
+			command != Plejd::Protocol::Command::kGroupOutputState && length >= 8U;
 		uint16_t dim = dim_available ?
 			static_cast<uint16_t>(decoded[7]) << 8 : 0U;
 

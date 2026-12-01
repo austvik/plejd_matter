@@ -19,6 +19,18 @@ void *MemoryAlloc(size_t size)
 	return malloc(size);
 }
 
+void *MemoryCalloc(size_t count, size_t size)
+{
+	if (failAlloc) {
+		return nullptr;
+	}
+	void *memory = calloc(count, size);
+	if (memory != nullptr) {
+		liveAllocations++;
+	}
+	return memory;
+}
+
 void MemoryFree(void *ptr)
 {
 	if (ptr != nullptr) {

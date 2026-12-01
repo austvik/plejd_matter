@@ -1,9 +1,89 @@
+import json
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
-from generate_plejd_config import device_map, scene_button_map, scene_map
+from generate_plejd_config import device_map, generate_config, scene_button_map, scene_map
 
 
 class DeviceMapTest(unittest.TestCase):
+    def test_generated_cpp_compiles_and_maps_empty_and_populated_scenes(self):
+        compiler = shutil.which("c++")
+        if compiler is None:
+            self.skipTest("C++ compiler not available")
+
+        source_dir = Path(__file__).resolve().parents[1] / "src"
+        for with_scene in (False, True):
+            with self.subTest(with_scene=with_scene), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = root / "env"
+                diagnostics = root / "diagnostics.json"
+                env.write_text(
+                    "PLEJD_CRYPTO_KEY=" + "-".join(f"{i:02x}" for i in range(16)),
+                    encoding="utf-8",
+                )
+                data = {
+                    "devices": [{"deviceId": "relay", "title": 'Lampa 💡 "A" \\', "traits": 0}],
+                    "outputAddress": {"relay": [17]},
+                }
+                if with_scene:
+                    data.update({
+                        "scenes": [{"sceneId": "scene", "title": "Kväll 🌙"}],
+                        "sceneIndex": {"scene": 7},
+                        "inputSettings": [{"deviceId": "switch", "input": 2,
+                                           "doubleClick": "scene"}],
+                        "inputAddress": {"switch": {"2": 31}},
+                    })
+                diagnostics.write_text(json.dumps({"data": data}), encoding="utf-8")
+                config_header = root / "plejd_config.h"
+                config_source = root / "plejd_config.cpp"
+                map_header = root / "device_map_data.h"
+                generate_config(env, diagnostics, config_header, config_source, map_header)
+                for path in (config_header, config_source, map_header):
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+                test_source = root / "test.cpp"
+                test_source.write_text(
+                    """
+#include <cassert>
+#include <cstring>
+#include "device_map.h"
+#include "plejd_config.h"
+
+int main() {
+    using namespace Plejd::DeviceMap;
+    assert(Plejd::Config::kCryptoKey.size() == 16);
+    assert(Plejd::Config::kCryptoKey[0] == 0);
+    assert(Plejd::Config::kCryptoKey[15] == 15);
+    assert(DeviceCount() == 1);
+    assert(FindDevice(17) != nullptr && FindDevice(17)->endpoint_id == 3);
+    assert(std::strcmp(FindDevice(17)->name, "Lampa 💡 \\"A\\" \\\\") == 0);
+    assert(SceneCount() == EXPECT_SCENE);
+    if (EXPECT_SCENE) {
+        assert(FindScene(7) != nullptr && FindScene(7)->endpoint_id == 4);
+        assert(std::strcmp(FindScene(7)->name, "Kväll 🌙") == 0);
+        assert(FindSceneButton(31, 2) != nullptr &&
+               FindSceneButton(31, 2)->scene_index == 7);
+    } else {
+        assert(FindScene(7) == nullptr);
+        assert(FindSceneButton(31, 2) == nullptr);
+    }
+}
+""",
+                    encoding="utf-8",
+                )
+                executable = root / "test"
+                subprocess.run([
+                    compiler, "-std=c++20", "-Wall", "-Wextra", "-pedantic-errors",
+                    f"-DEXPECT_SCENE={int(with_scene)}", "-I", str(root),
+                    "-I", str(source_dir), str(test_source),
+                    str(source_dir / "device_map.cpp"), str(config_source),
+                    "-o", str(executable),
+                ], check=True)
+                subprocess.run([str(executable)], check=True)
+
     def test_device_traits_identify_dimmable_outputs(self):
         data = {
             "devices": [

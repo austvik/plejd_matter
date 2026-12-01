@@ -16,8 +16,8 @@
 #include "plejd/discovery.h"
 #include "matter/matter_bridge.h"
 #include "monitor.h"
-#include "plejd.h"
-#include "plejd_color_temperature.h"
+#include "plejd/protocol.h"
+#include "plejd/color_temperature.h"
 #include "plejd/crypto.h"
 #include "plejd/plejd_state.h"
 
@@ -42,21 +42,11 @@ int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 namespace Plejd {
 class MonitorTestDiscovery {
 public:
-	static MonitorTestDiscovery &Instance()
-	{
-		static MonitorTestDiscovery discovery;
-		return discovery;
-	}
 	void Disconnect(struct bt_conn *conn) { monitor_fake_discovery_disconnect(conn); }
 };
 
 class MonitorTestAuth {
 public:
-	static MonitorTestAuth &Instance()
-	{
-		static MonitorTestAuth auth;
-		return auth;
-	}
 	int Start(struct bt_conn *conn, uint16_t auth_handle, uint16_t ping_handle,
 		  Auth::CompleteCallback complete)
 	{
@@ -92,7 +82,23 @@ public:
 #undef Auth
 #undef State
 
-namespace {
+int test_monitor_init(Plejd::Crypto &crypto)
+{
+	static Plejd::MonitorTestAuth auth;
+	static Plejd::MonitorTestDiscovery discovery;
+	static Plejd::Monitor monitor(crypto, auth, discovery);
+	return monitor.Init();
+}
+
+int test_monitor_init_another(Plejd::Crypto &crypto)
+{
+	static Plejd::MonitorTestAuth auth;
+	static Plejd::MonitorTestDiscovery discovery;
+	static Plejd::Monitor monitor(crypto, auth, discovery);
+	return monitor.Init();
+}
+
+namespace Plejd {
 struct MonitorTestAccess {
 	static void Reset()
 	{
@@ -115,9 +121,9 @@ struct MonitorTestAccess {
 		monitor.next_scene_index = 0U;
 	}
 };
-} // namespace
+} // namespace Plejd
 
 extern "C" void test_monitor_reset(void)
 {
-	MonitorTestAccess::Reset();
+	Plejd::MonitorTestAccess::Reset();
 }

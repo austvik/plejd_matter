@@ -5,22 +5,25 @@
 #include <zephyr/logging/log.h>
 
 #include "crypto.h"
-
-extern "C" {
 #include "plejd_config.h"
-}
 
 LOG_MODULE_REGISTER(plejd_crypto, LOG_LEVEL_INF);
 
-Plejd::Crypto Plejd::Crypto::sInstance;
-
-Plejd::Crypto &Plejd::Crypto::Instance()
+Plejd::Crypto::~Crypto()
 {
-	return sInstance;
+	if (mKeyId != 0) {
+		psa_status_t status = psa_destroy_key(mKeyId);
+		if (status != PSA_SUCCESS) {
+			LOG_ERR("Could not destroy Plejd LastData crypto key: %d", status);
+		}
+	}
 }
 
 int Plejd::Crypto::Init()
 {
+	if (mKeyId != 0) {
+		return -EALREADY;
+	}
 	psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
 
 	psa_set_key_type(&attributes, PSA_KEY_TYPE_AES);
@@ -28,8 +31,8 @@ int Plejd::Crypto::Init()
 	psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_ENCRYPT);
 	psa_set_key_algorithm(&attributes, PSA_ALG_ECB_NO_PADDING);
 
-	psa_status_t status = psa_import_key(&attributes, plejd_crypto_key,
-					     sizeof(plejd_crypto_key),
+	psa_status_t status = psa_import_key(&attributes, Config::kCryptoKey.data(),
+					     Config::kCryptoKey.size(),
 					     &mKeyId);
 	psa_reset_key_attributes(&attributes);
 	if (status != PSA_SUCCESS) {

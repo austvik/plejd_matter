@@ -9,22 +9,13 @@
 
 LOG_MODULE_REGISTER(plejd_watchdog, LOG_LEVEL_INF);
 
-#define WATCHDOG_TIMEOUT_MS 30000
-#define HEARTBEAT_PERIOD_MS 5000
-
-Plejd::Watchdog Plejd::Watchdog::sInstance;
 const struct device *const Plejd::Watchdog::sHardwareWatchdog =
 	DEVICE_DT_GET(DT_ALIAS(watchdog0));
 
-Plejd::Watchdog &Plejd::Watchdog::Instance()
-{
-	return sInstance;
-}
-
 void Plejd::Watchdog::HeartbeatCallback(struct k_work *work)
 {
-	(void)work;
-	Instance().Heartbeat();
+	auto *delayable = k_work_delayable_from_work(work);
+	CONTAINER_OF(delayable, Watchdog, mHeartbeatWork)->Heartbeat();
 }
 
 void Plejd::Watchdog::Heartbeat()
@@ -33,8 +24,8 @@ void Plejd::Watchdog::Heartbeat()
 	 * channel also starves if the Matter thread stops processing scheduled work.
 	 */
 	task_wdt_feed(mWorkqueueChannel);
-	plejd_matter_heartbeat();
-	k_work_schedule(&mHeartbeatWork, K_MSEC(HEARTBEAT_PERIOD_MS));
+	plejd_matter_heartbeat(*this);
+	k_work_schedule(&mHeartbeatWork, K_MSEC(kHeartbeatPeriodMs));
 }
 
 void Plejd::Watchdog::MatterAlive()
@@ -58,8 +49,8 @@ int Plejd::Watchdog::Start()
 	}
 
 	/* A null callback resets the SoC when a channel expires. */
-	mWorkqueueChannel = task_wdt_add(WATCHDOG_TIMEOUT_MS, nullptr, nullptr);
-	mMatterChannel = task_wdt_add(WATCHDOG_TIMEOUT_MS, nullptr, nullptr);
+	mWorkqueueChannel = task_wdt_add(kTimeoutMs, nullptr, nullptr);
+	mMatterChannel = task_wdt_add(kTimeoutMs, nullptr, nullptr);
 	if (mWorkqueueChannel < 0 || mMatterChannel < 0) {
 		LOG_ERR("Task watchdog channel setup failed: %d %d",
 			mWorkqueueChannel, mMatterChannel);
@@ -68,6 +59,6 @@ int Plejd::Watchdog::Start()
 
 	k_work_init_delayable(&mHeartbeatWork, HeartbeatCallback);
 	k_work_schedule(&mHeartbeatWork, K_NO_WAIT);
-	LOG_INF("Watchdog started, timeout %d ms", WATCHDOG_TIMEOUT_MS);
+	LOG_INF("Watchdog started, timeout %u ms", kTimeoutMs);
 	return 0;
 }

@@ -4,9 +4,8 @@
 
 namespace Plejd {
 struct WatchdogTestAccess {
-	static void Reset()
+	static void Reset(Watchdog &watchdog)
 	{
-		auto &watchdog = Watchdog::Instance();
 		struct k_work_sync sync;
 
 		k_work_cancel_delayable_sync(&watchdog.mHeartbeatWork, &sync);
@@ -22,9 +21,9 @@ struct WatchdogTestAccess {
 };
 } // namespace Plejd
 
-extern "C" void test_watchdog_reset()
+void test_watchdog_reset(Plejd::Watchdog &watchdog)
 {
-	Plejd::WatchdogTestAccess::Reset();
+	Plejd::WatchdogTestAccess::Reset(watchdog);
 }
 
 extern "C" void test_watchdog_set_device_ready(bool ready)

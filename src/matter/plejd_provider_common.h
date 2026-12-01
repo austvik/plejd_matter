@@ -1,5 +1,6 @@
 #pragma once
 
+#include <errno.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -14,7 +15,6 @@
 #include "bridge_manager.h"
 #include "matter_bridge.h"
 #include "monitor.h"
-#include "plejd_bridge.h"
 
 /* Include provider headers after declaring the translation unit's log module. */
 namespace PlejdMatter {
@@ -25,18 +25,18 @@ using namespace chip::app::Clusters;
 
 inline CHIP_ERROR MapMonitorError(int error)
 {
-	switch (Plejd::Bridge::MapMonitorError(error)) {
-	case Plejd::Bridge::Error::Ok:
+	switch (error) {
+	case 0:
 		return CHIP_NO_ERROR;
-	case Plejd::Bridge::Error::IncorrectState:
+	case -ENOTCONN:
 		return CHIP_ERROR_INCORRECT_STATE;
-	case Plejd::Bridge::Error::Unsupported:
+	case -ENOTSUP:
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-	case Plejd::Bridge::Error::NotFound:
+	case -ENOENT:
 		return CHIP_ERROR_NOT_FOUND;
-	case Plejd::Bridge::Error::NoMemory:
+	case -ENOBUFS:
 		return CHIP_ERROR_NO_MEMORY;
-	case Plejd::Bridge::Error::InvalidArgument:
+	case -EINVAL:
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	default:
 		return CHIP_ERROR_INTERNAL;

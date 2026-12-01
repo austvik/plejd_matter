@@ -22,8 +22,8 @@
 #include "clusters/identify.h"
 #include "device_map.h"
 #include "plejd/discovery.h"
+#include "plejd/monitor.h"
 #include "monitor.h"
-#include "plejd_bridge.h"
 #include "watchdog.h"
 #include "matter_bridged_device.h"
 #include "plejd_light_device.h"
@@ -35,6 +35,7 @@ LOG_MODULE_REGISTER(app, CONFIG_CHIP_APP_LOG_LEVEL);
 
 #include "plejd_groups_handler.h"
 #include "plejd_matter_updates.h"
+#include "plejd_matter_startup.h"
 #include "plejd_thermostat_handler.h"
 
 extern void emberAfLevelControlClusterServerInitCallback(chip::EndpointId endpoint);
@@ -61,9 +62,18 @@ UpdateRouter sUpdateRouter(sProviders, sThermostatProviders, sSceneProviders);
 PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
 PlejdThermostatCommandHandler *sThermostatCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
-bool sPlejdDiscoveryInitialized = false;
-bool sMatterBleAdvertisingStarted = false;
-bool sPlejdDiscoveryStarted = false;
+using MatterStartup = Startup<Plejd::Monitor, Plejd::Discovery>;
+MatterStartup *sStartup;
+
+constexpr bool CountsFit(size_t deviceCount, size_t sceneCount, size_t maxEndpoints)
+{
+	return deviceCount != 0U && deviceCount <= maxEndpoints &&
+	       sceneCount <= maxEndpoints - deviceCount;
+}
+
+static_assert(CountsFit(1, 0, 10) && CountsFit(6, 4, 10));
+static_assert(!CountsFit(0, 0, 10) && !CountsFit(11, 0, 10));
+static_assert(!CountsFit(6, 5, 10) && !CountsFit(10, 1, 10));
 
 void ScenePulseResetHandler(struct k_work *work)
 {
@@ -80,8 +90,7 @@ CHIP_ERROR AddMappedDevices()
 	LOG_INF("Preparing %u Plejd outputs and %u scenes",
 		static_cast<unsigned int>(deviceCount),
 		static_cast<unsigned int>(sceneCount));
-	if (!Plejd::Bridge::CountsFit(deviceCount, sceneCount,
-				     Nrf::BridgeManager::kMaxBridgedDevices)) {
+	if (!CountsFit(deviceCount, sceneCount, Nrf::BridgeManager::kMaxBridgedDevices)) {
 		LOG_ERR("Mapped Plejd endpoint count exceeds the bridge limit");
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	}
@@ -90,12 +99,10 @@ CHIP_ERROR AddMappedDevices()
 	uint16_t lastEndpointId = 2;
 	for (size_t i = 0; i < deviceCount; ++i) {
 		const auto *entry = Plejd::DeviceMap::DeviceAt(i);
-		if (Plejd::Bridge::ValidateDevice(
-			    entry, lastEndpointId,
-			    entry != nullptr &&
-				    (sProviders[entry->address] != nullptr ||
-				     sThermostatProviders[entry->address] != nullptr)) !=
-		    Plejd::Bridge::Error::Ok) {
+		if (entry == nullptr ||
+		    !entry->Validate(lastEndpointId,
+				     sProviders[entry->address] != nullptr ||
+				     sThermostatProviders[entry->address] != nullptr)) {
 			LOG_ERR("Invalid Plejd output mapping at map index %u",
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;
@@ -216,11 +223,8 @@ CHIP_ERROR AddMappedDevices()
 
 	for (size_t i = 0; i < sceneCount; ++i) {
 		const auto *scene = Plejd::DeviceMap::SceneAt(i);
-		if (Plejd::Bridge::ValidateScene(
-			    scene, lastEndpointId,
-			    scene != nullptr &&
-				    sSceneProviders[scene->index] != nullptr) !=
-		    Plejd::Bridge::Error::Ok) {
+		if (scene == nullptr ||
+		    !scene->Validate(lastEndpointId, sSceneProviders[scene->index] != nullptr)) {
 			LOG_ERR("Invalid or duplicate Plejd scene mapping at index %u",
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;
@@ -267,78 +271,39 @@ CHIP_ERROR AddMappedDevices()
 	return CHIP_NO_ERROR;
 }
 
-int StartPlejdDiscoveryWhenReady()
+CHIP_ERROR InitMatterBridge()
 {
-	if (!sPlejdDiscoveryInitialized || sPlejdDiscoveryStarted) {
-		return 0;
-	}
-
-	const bool commissioned =
-		chip::Server::GetInstance().GetFabricTable().FabricCount() != 0;
-	if (!commissioned && !sMatterBleAdvertisingStarted) {
-		return 0;
-	}
-
-	LOG_INF("Starting Plejd discovery");
-	const int err = Plejd::Discovery::Instance().Start();
-	if (err != 0) {
-		LOG_ERR("Plejd discovery could not start after Matter BLE advertising: %d", err);
-		return err;
-	}
-
-	sPlejdDiscoveryStarted = true;
-	LOG_INF("Plejd discovery started after Matter BLE advertising");
-	return 0;
+	return Nrf::BridgeManager::Instance().Init(AddMappedDevices);
 }
 
-void HandleMatterEvent(const chip::DeviceLayer::ChipDeviceEvent *event)
+bool IsCommissioned()
 {
-	if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
-	    event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started) {
-		sMatterBleAdvertisingStarted = true;
-		(void)StartPlejdDiscoveryWhenReady();
-	}
+	return chip::Server::GetInstance().GetFabricTable().FabricCount() != 0;
 }
 
 void MatterEventHandler(const chip::DeviceLayer::ChipDeviceEvent *event, intptr_t arg)
 {
 	Nrf::Matter::DefaultEventHandler(event, arg);
-	HandleMatterEvent(event);
+	if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
+	    event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started) {
+		sStartup->AdvertisingStarted();
+	}
 }
 
 CHIP_ERROR PostServerInit()
 {
-	CHIP_ERROR err = Nrf::BridgeManager::Instance().Init(AddMappedDevices);
-	if (err != CHIP_NO_ERROR) {
-		LOG_ERR("Matter bridge initialization failed: %" CHIP_ERROR_FORMAT, err.Format());
-		return err;
-	}
-
-	int plejdErr = plejd_monitor_init();
-	if (plejdErr != 0) {
-		LOG_ERR("Plejd monitor initialization failed: %d", plejdErr);
-		return CHIP_ERROR_INTERNAL;
-	}
-
-	plejdErr = Plejd::Discovery::Instance().Init(plejd_monitor_connected,
-						    plejd_monitor_disconnected);
-	if (plejdErr != 0) {
-		LOG_ERR("Plejd discovery initialization failed: %d", plejdErr);
-		return CHIP_ERROR_INTERNAL;
-	}
-
-	sPlejdDiscoveryInitialized = true;
-	if (StartPlejdDiscoveryWhenReady() != 0) {
-		return CHIP_ERROR_INTERNAL;
-	}
-
-	return CHIP_NO_ERROR;
+	return sStartup->Init();
 }
 
 } // namespace
 
-extern "C" int plejd_matter_start(void)
+int plejd_matter_start(Plejd::Monitor &monitor, Plejd::Discovery &discovery)
 {
+	if (sStartup != nullptr) {
+		return -EALREADY;
+	}
+	static MatterStartup startup(monitor, discovery, InitMatterBridge, IsCommissioned);
+	sStartup = &startup;
 	CHIP_ERROR err = Nrf::Matter::PrepareServer(
 		Nrf::Matter::InitData{ .mEventHandler = MatterEventHandler,
 				       .mPostServerInitClbk = PostServerInit });
@@ -365,57 +330,45 @@ extern "C" int plejd_matter_start(void)
 	}
 }
 
-extern "C" void plejd_matter_heartbeat(void)
+void plejd_matter_heartbeat(Plejd::Watchdog &watchdog)
 {
 	CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
-		[](intptr_t) { Plejd::Watchdog::Instance().MatterAlive(); }, 0);
+		[](intptr_t context) { reinterpret_cast<Plejd::Watchdog *>(context)->MatterAlive(); },
+		reinterpret_cast<intptr_t>(&watchdog));
 	if (err != CHIP_NO_ERROR) {
 		LOG_WRN("Matter heartbeat scheduling failed: %" CHIP_ERROR_FORMAT, err.Format());
 	}
 }
 
-extern "C" void plejd_matter_update_output(uint8_t address, bool on,
+void plejd_matter_update_output(uint8_t address, bool on,
 					   uint8_t level, bool update_level)
 {
-	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ address, on, level, update_level,
-					   false, false });
+	(void)sUpdateRouter.ScheduleUpdate(LightUpdate{
+		address, LightState{ on, level, update_level }, std::nullopt });
 }
 
-extern "C" void plejd_matter_update_color_temperature(uint8_t address,
+void plejd_matter_update_color_temperature(uint8_t address,
 						      uint16_t mireds)
 {
-	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ address, false, 0, false, false,
-					   false, true, mireds });
+	(void)sUpdateRouter.ScheduleUpdate(LightUpdate{ address, std::nullopt, mireds });
 }
 
-extern "C" void plejd_matter_update_thermostat(
+void plejd_matter_update_thermostat(
 	uint8_t address, int16_t local_temperature_centi,
 	bool local_temperature_known, int16_t heating_setpoint_centi,
 	uint8_t mode, bool heating_known, bool heating)
 {
-	OutputUpdate update{};
-	update.address = address;
-	update.updateThermostat = true;
-	update.localTemperatureCenti = local_temperature_centi;
-	update.localTemperatureKnown = local_temperature_known;
-	update.heatingSetpointCenti = heating_setpoint_centi;
-	update.thermostatMode = mode;
-	update.heatingKnown = heating_known;
-	update.heating = heating;
-	(void)sUpdateRouter.ScheduleUpdate(update);
+	(void)sUpdateRouter.ScheduleUpdate(ThermostatUpdate{
+		address, local_temperature_centi, local_temperature_known,
+		heating_setpoint_centi, mode, heating_known, heating });
 }
 
-extern "C" void plejd_matter_update_scene(uint8_t scene_index, bool active)
+void plejd_matter_update_scene(uint8_t scene_index, bool active)
 {
-	OutputUpdate update{};
-	update.updateScene = true;
-	update.sceneIndex = scene_index;
-	update.sceneActive = active;
-	(void)sUpdateRouter.ScheduleUpdate(update);
+	(void)sUpdateRouter.ScheduleUpdate(SceneUpdate{ scene_index, active });
 }
 
-extern "C" void plejd_matter_set_reachable(bool reachable)
+void plejd_matter_set_reachable(bool reachable)
 {
-	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ 0, false, 0, false, true,
-					   reachable });
+	(void)sUpdateRouter.ScheduleUpdate(ReachabilityUpdate{ reachable });
 }

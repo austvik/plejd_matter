@@ -25,7 +25,16 @@ def read_env_file(path):
 
 
 def c_string(value):
-    return json.dumps(value, ensure_ascii=True)
+    encoded = value.encode("utf-8")
+    if b"\0" in encoded:
+        raise ValueError("Plejd strings cannot contain NUL bytes")
+    return '"' + "".join(
+        r"\"" if byte == 0x22 else
+        r"\\" if byte == 0x5C else
+        chr(byte) if 0x20 <= byte <= 0x7E else
+        f"\\{byte:03o}"
+        for byte in encoded
+    ) + '"'
 
 
 def parse_int(value):
@@ -303,24 +312,37 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
     header_lines = [
         "#pragma once",
         "",
+        "#include <array>",
         "#include <stdint.h>",
         "",
-        "extern const uint8_t plejd_crypto_key[16];",
+        "namespace Plejd::Config {",
+        "",
+        "extern const std::array<uint8_t, 16> kCryptoKey;",
+        "",
+        "} // namespace Plejd::Config",
         "",
     ]
     source_lines = [
         '#include "plejd_config.h"',
         "",
-        "const uint8_t plejd_crypto_key[16] = {",
+        "namespace Plejd::Config {",
+        "",
+        "const std::array<uint8_t, 16> kCryptoKey = {",
         "\t" + ", ".join(f"0x{byte:02x}" for byte in key_bytes),
         "};",
+        "",
+        "} // namespace Plejd::Config",
         "",
     ]
     map_lines = [
         "#pragma once",
         "",
-        f"#define PLEJD_DEVICE_MAP_COUNT {len(mappings)}",
-        "static const Plejd::DeviceMap::Device plejd_device_map[] = {",
+        "#include <array>",
+        '#include "device_map.h"',
+        "",
+        "namespace Plejd::DeviceMap::Generated {",
+        "",
+        f"inline constexpr std::array<Device, {len(mappings)}> kDevices = {{{{",
     ]
     for (
         address,
@@ -341,32 +363,23 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
             f"{min_mireds}, {max_mireds}, {1 if thermostat else 0}, "
             f"{min_heat_setpoint}, {max_heat_setpoint}, {endpoint_id} }},"
         )
-    map_lines.extend(["};", ""])
+    map_lines.extend(["}};", ""])
     map_lines.extend([
-        f"#define PLEJD_SCENE_MAP_COUNT {len(scenes)}",
-        "static const Plejd::DeviceMap::Scene plejd_scene_map[] = {",
+        f"inline constexpr std::array<Scene, {len(scenes)}> kScenes = {{{{",
     ])
-    if scenes:
-        map_lines.extend(
-            f"\t{{ {index}, {c_string(scene_id)}, {c_string(name)}, {endpoint_id} }},"
-            for index, scene_id, name, endpoint_id in scenes
-        )
-    else:
-        map_lines.append('\t{ 0, "", "", 3 },')
-    map_lines.extend(["};", ""])
+    map_lines.extend(
+        f"\t{{ {index}, {c_string(scene_id)}, {c_string(name)}, {endpoint_id} }},"
+        for index, scene_id, name, endpoint_id in scenes
+    )
+    map_lines.extend(["}};", ""])
     map_lines.extend([
-        f"#define PLEJD_SCENE_BUTTON_MAP_COUNT {len(scene_buttons)}",
-        "static const Plejd::DeviceMap::SceneButton "
-        "plejd_scene_button_map[] = {",
+        f"inline constexpr std::array<SceneButton, {len(scene_buttons)}> kSceneButtons = {{{{",
     ])
-    if scene_buttons:
-        map_lines.extend(
-            f"\t{{ {address}, {button}, {scene_index} }},"
-            for address, button, scene_index in scene_buttons
-        )
-    else:
-        map_lines.append("\t{ 0, 0, 0 },")
-    map_lines.extend(["};", ""])
+    map_lines.extend(
+        f"\t{{ {address}, {button}, {scene_index} }},"
+        for address, button, scene_index in scene_buttons
+    )
+    map_lines.extend(["}};", "", "} // namespace Plejd::DeviceMap::Generated", ""])
 
     for output_path, lines in (
         (config_header, header_lines),

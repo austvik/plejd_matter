@@ -6,11 +6,17 @@
 
 #include "plejd/discovery.cpp"
 
+Plejd::Discovery &test_discovery()
+{
+	static Plejd::Discovery discovery;
+	return discovery;
+}
+
 namespace Plejd {
 struct DiscoveryTestAccess {
 	static void Reset()
 	{
-		auto &discovery = Discovery::Instance();
+		auto &discovery = test_discovery();
 		for (auto &device : discovery.mDevices) {
 			device = {};
 		}
@@ -21,6 +27,7 @@ struct DiscoveryTestAccess {
 		discovery.mGattHandles = {};
 		discovery.mReadyCallback = nullptr;
 		discovery.mDisconnectedCallback = nullptr;
+		Discovery::sActive = nullptr;
 	}
 };
 } // namespace Plejd

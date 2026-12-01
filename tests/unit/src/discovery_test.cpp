@@ -8,7 +8,7 @@
 #include <zephyr/ztest.h>
 
 extern "C" {
-#include "plejd.h"
+#include "plejd/protocol.h"
 
 void test_discovery_reset(void);
 void test_conn_connected(struct bt_conn *conn, uint8_t err);
@@ -17,6 +17,8 @@ void test_conn_disconnected(struct bt_conn *conn, uint8_t reason);
 
 #include "plejd/discovery.h"
 #include "plejd/uuids.h"
+
+Plejd::Discovery &test_discovery();
 
 #define MAX_DEVICES 64
 
@@ -236,8 +238,8 @@ static void advertise(uint16_t id, uint8_t ad_type, uint8_t name_type, const cha
 
 static void start_scanning(void)
 {
-	zassert_equal(Plejd::Discovery::Instance().Init(on_ready, on_disconnected), 0);
-	zassert_equal(Plejd::Discovery::Instance().Start(), 0);
+	zassert_equal(test_discovery().Init(on_ready, on_disconnected), 0);
+	zassert_equal(test_discovery().Start(), 0);
 	zassert_equal(bt.scan_start_calls, 1);
 }
 
@@ -281,9 +283,9 @@ static void end_discovery(void)
 
 ZTEST(discovery, test_init_and_start_validate_state)
 {
-	zassert_equal(Plejd::Discovery::Instance().Init(NULL, on_disconnected), -EINVAL);
-	zassert_equal(Plejd::Discovery::Instance().Init(on_ready, NULL), -EINVAL);
-	zassert_equal(Plejd::Discovery::Instance().Start(), -EINVAL);
+	zassert_equal(test_discovery().Init(NULL, on_disconnected), -EINVAL);
+	zassert_equal(test_discovery().Init(on_ready, NULL), -EINVAL);
+	zassert_equal(test_discovery().Start(), -EINVAL);
 	zassert_equal(bt.scan_start_calls, 0);
 
 	start_scanning();
@@ -292,9 +294,20 @@ ZTEST(discovery, test_init_and_start_validate_state)
 ZTEST(discovery, test_scan_start_failure_is_not_fatal)
 {
 	bt.scan_start_result = -EIO;
-	zassert_equal(Plejd::Discovery::Instance().Init(on_ready, on_disconnected), 0);
-	zassert_equal(Plejd::Discovery::Instance().Start(), 0);
+	zassert_equal(test_discovery().Init(on_ready, on_disconnected), 0);
+	zassert_equal(test_discovery().Start(), 0);
 	zassert_equal(bt.scan_start_calls, 1);
+}
+
+ZTEST(discovery, test_callbacks_require_initialized_owner)
+{
+	test_conn_connected(fake_conn, 0);
+	test_conn_disconnected(fake_conn, 0);
+	zassert_equal(bt.discover_calls, 0);
+
+	zassert_equal(test_discovery().Init(on_ready, on_disconnected), 0);
+	Plejd::Discovery another;
+	zassert_equal(another.Init(on_ready, on_disconnected), -EALREADY);
 }
 
 ZTEST(discovery, test_scan_and_connection_parameters_match_zephyr_defaults)
@@ -592,17 +605,17 @@ ZTEST(discovery, test_disconnect_of_other_peer_is_ignored)
 ZTEST(discovery, test_explicit_disconnect)
 {
 	connect_device();
-	Plejd::Discovery::Instance().Disconnect(NULL);
-	Plejd::Discovery::Instance().Disconnect(other_conn);
+	test_discovery().Disconnect(NULL);
+	test_discovery().Disconnect(other_conn);
 	zassert_equal(bt.disconnect_calls, 0);
 
-	Plejd::Discovery::Instance().Disconnect(fake_conn);
+	test_discovery().Disconnect(fake_conn);
 	zassert_equal(bt.disconnect_calls, 1);
 
 	/* Already-disconnected errors are expected and must not break anything. */
 	bt.disconnect_result = -ENOTCONN;
-	Plejd::Discovery::Instance().Disconnect(fake_conn);
+	test_discovery().Disconnect(fake_conn);
 	bt.disconnect_result = -EIO;
-	Plejd::Discovery::Instance().Disconnect(fake_conn);
+	test_discovery().Disconnect(fake_conn);
 	zassert_equal(bt.disconnect_calls, 3);
 }

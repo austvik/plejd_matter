@@ -97,6 +97,7 @@ def generate_zap(
             "Matter tunable white ZAP has no MA-colortemperaturelight type",
         ),
     )
+    light_clusters = {}
     for light_model, type_name, error in light_types:
         light_type = next(
             (
@@ -108,6 +109,23 @@ def generate_zap(
         )
         if light_type is None:
             raise ValueError(error)
+
+        cluster_name = (
+            "Level Control" if type_name == "MA-dimmablelight" else "Color Control"
+        )
+        cluster = next(
+            (
+                cluster
+                for cluster in light_type.get("clusters", [])
+                if cluster.get("name") == cluster_name
+                and cluster.get("side") == "server"
+                and cluster.get("enabled")
+            ),
+            None,
+        )
+        if cluster is None:
+            raise ValueError(f"{type_name} has no enabled server {cluster_name} cluster")
+        light_clusters[cluster_name] = cluster
 
         light_type = copy.deepcopy(light_type)
         light_type["id"] = max(
@@ -151,6 +169,10 @@ def generate_zap(
         )
     thermostat_type["clusters"].append(copy.deepcopy(temperature_measurement))
     thermostat_type["clusters"].append(copy.deepcopy(onoff_server_cluster))
+    # ZAP generates command dispatch only for clusters on assigned endpoints.
+    thermostat_type["clusters"].extend(
+        copy.deepcopy(cluster) for cluster in light_clusters.values()
+    )
     thermostat_type["id"] = max(
         endpoint_type["id"] for endpoint_type in endpoint_types
     ) + 1

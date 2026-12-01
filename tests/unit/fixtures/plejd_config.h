@@ -1,14 +1,11 @@
 #pragma once
 
+#include <array>
 #include <stdint.h>
 
 /* Synthetic stand-in for the generated plejd_config.h; the key is defined by the tests. */
-#ifdef __cplusplus
-extern "C" {
-#endif
+namespace Plejd::Config {
 
-extern const uint8_t plejd_crypto_key[16];
+extern const std::array<uint8_t, 16> kCryptoKey;
 
-#ifdef __cplusplus
-}
-#endif
+} // namespace Plejd::Config

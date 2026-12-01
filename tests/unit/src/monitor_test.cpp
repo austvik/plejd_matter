@@ -7,20 +7,24 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 
-extern "C" {
 #include "matter/matter_bridge.h"
-#include "plejd.h"
+#include "plejd/protocol.h"
 
+extern "C" {
 void test_monitor_reset(void);
-void test_crypto_forget_key(void);
 }
 
 #include "plejd/auth.h"
 #include "plejd/crypto.h"
 #include "monitor.h"
 
+void test_crypto_forget_key(Plejd::Crypto &crypto);
+int test_monitor_init(Plejd::Crypto &crypto);
+int test_monitor_init_another(Plejd::Crypto &crypto);
+
 namespace {
 
+Plejd::Crypto crypto;
 constexpr uint8_t kDimmable = 11;
 constexpr uint8_t kTunable = 29;
 constexpr uint8_t kThermostat = 36;
@@ -80,10 +84,10 @@ struct {
 	int reachable_calls;
 	bool reachable;
 	int lightlevel_calls;
-	uint8_t lightlevel_data[PLEJD_LASTDATA_MAX_LEN];
+	uint8_t lightlevel_data[Plejd::Protocol::kLastdataMaxLength];
 	uint16_t lightlevel_length;
 	int lastdata_calls;
-	uint8_t lastdata_data[PLEJD_LASTDATA_MAX_LEN];
+	uint8_t lastdata_data[Plejd::Protocol::kLastdataMaxLength];
 	uint16_t lastdata_length;
 	bool lastdata_button_event;
 } fake;
@@ -91,7 +95,7 @@ struct {
 void *setup(void)
 {
 	zassert_equal(psa_crypto_init(), PSA_SUCCESS);
-	zassert_equal(plejd_monitor_init(), 0);
+	zassert_equal(test_monitor_init(crypto), 0);
 	return NULL;
 }
 
@@ -99,8 +103,8 @@ void before(void *)
 {
 	memset(&fake, 0, sizeof(fake));
 	test_monitor_reset();
-	test_crypto_forget_key();
-	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
+	test_crypto_forget_key(crypto);
+	zassert_equal(crypto.Init(), 0);
 }
 
 void run_work()
@@ -124,7 +128,7 @@ Plejd::GattHandles handles()
 /* XOR keystream: encrypting twice yields the original bytes. */
 void crypt(const uint8_t *in, size_t length, uint8_t *out)
 {
-	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&peer, in, length, out), 0);
+	zassert_equal(crypto.CryptLastdata(&peer, in, length, out), 0);
 }
 
 /* Decrypts the n-th write the monitor made to the data characteristic. */
@@ -181,7 +185,7 @@ void bring_up_lastdata()
 
 void notify_lastdata(const uint8_t *plain, size_t length)
 {
-	uint8_t cipher[PLEJD_LASTDATA_MAX_LEN];
+	uint8_t cipher[Plejd::Protocol::kLastdataMaxLength];
 
 	crypt(plain, length, cipher);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, cipher,
@@ -291,14 +295,20 @@ int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 	return 0;
 }
 
+}
+
 void plejd_matter_set_reachable(bool reachable)
 {
 	fake.reachable_calls++;
 	fake.reachable = reachable;
 }
-}
 
 ZTEST_SUITE(monitor, NULL, setup, before, NULL, NULL);
+
+ZTEST(monitor, test_only_one_monitor_can_own_callbacks)
+{
+	zassert_equal(test_monitor_init_another(crypto), -EALREADY);
+}
 
 /* Connection and startup */
 
@@ -426,10 +436,10 @@ ZTEST(monitor, test_lightlevel_subscription_makes_bridge_reachable_and_polls)
 ZTEST(monitor, test_lightlevel_poll_is_repeated)
 {
 	bring_up_monitor();
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 1);
 	zassert_equal(fake.writes[0].handle, kLightlevelHandle);
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 2);
 }
 
@@ -437,10 +447,10 @@ ZTEST(monitor, test_lightlevel_poll_queue_failure_disconnects)
 {
 	bring_up_monitor();
 	fake.write_result = -ENOMEM;
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.disconnect_count, 1);
 	/* The poll is not rescheduled after a failed request. */
-	k_msleep(2 * PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(2 * Plejd::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 1);
 }
 
@@ -458,7 +468,7 @@ ZTEST(monitor, test_lightlevel_initial_poll_failure_keeps_connection)
 	zassert_equal(fake.disconnect_count, 0);
 
 	fake.write_result = 0;
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 2);
 }
 
@@ -466,7 +476,7 @@ ZTEST(monitor, test_lightlevel_poll_write_error_disconnects)
 {
 	bring_up_monitor();
 	fake.write_count = 0;
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 1);
 	fake.writes[0].func(conn, 3, fake.writes[0].params);
 	zassert_equal(fake.disconnect_count, 1);
@@ -476,13 +486,13 @@ ZTEST(monitor, test_lightlevel_poll_write_error_disconnects)
 ZTEST(monitor, test_poll_completion_starts_lastdata_subscription_once)
 {
 	bring_up_monitor();
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	fake.writes[0].func(conn, 0, fake.writes[0].params);
 	zassert_equal(fake.discover_count, 2);
 	zassert_equal(fake.discovers[1].start_handle, kLastdataHandle + 1);
 	zassert_equal(fake.discovers[1].end_handle, kServiceEnd);
 
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs);
 	fake.writes[1].func(conn, 0, fake.writes[1].params);
 	zassert_equal(fake.discover_count, 2);
 }
@@ -515,7 +525,7 @@ ZTEST(monitor, test_lastdata_subscription_requests_initial_temperatures)
 
 	/* Only the tunable-white device is queried. */
 	zassert_equal(fake.write_count, 1);
-	const uint8_t expected[] = { kTunable, 0x01, PLEJD_CMD_TYPE_READ, 0x01,
+	const uint8_t expected[] = { kTunable, 0x01, Plejd::Protocol::kCmdTypeRead, 0x01,
 				     0x01 };
 	expect_write(0, expected, sizeof(expected));
 
@@ -523,7 +533,7 @@ ZTEST(monitor, test_lastdata_subscription_requests_initial_temperatures)
 	complete_write(0);
 	zassert_equal(fake.write_count, 2);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					PLEJD_CMD_EVENT_PREPARE };
+					static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare) };
 	expect_write(1, button_poll, sizeof(button_poll));
 }
 
@@ -543,7 +553,7 @@ ZTEST(monitor, test_temperature_query_encryption_failure_is_skipped)
 	bring_up_monitor();
 	bring_up_lastdata();
 	fake.write_count = 0;
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	fake.lastdata_params->subscribe(conn, 0, fake.lastdata_params);
 	zassert_equal(fake.write_count, 0);
 }
@@ -639,19 +649,19 @@ ZTEST(monitor, test_lastdata_subscription_end_stops_iteration)
 
 ZTEST(monitor, test_lastdata_notification_with_bad_length_is_dropped)
 {
-	uint8_t data[PLEJD_LASTDATA_MAX_LEN + 1] = {};
+	uint8_t data[Plejd::Protocol::kLastdataMaxLength + 1] = {};
 
 	bring_up_monitor();
 	bring_up_lastdata();
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data, 4);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
-				     PLEJD_LASTDATA_MAX_LEN + 1);
+				     Plejd::Protocol::kLastdataMaxLength + 1);
 	zassert_equal(fake.lastdata_calls, 0);
 
 	/* The limits themselves are accepted. */
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data, 5);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
-				     PLEJD_LASTDATA_MAX_LEN);
+				     Plejd::Protocol::kLastdataMaxLength);
 	zassert_equal(fake.lastdata_calls, 2);
 }
 
@@ -661,7 +671,7 @@ ZTEST(monitor, test_lastdata_notification_is_dropped_when_decryption_fails)
 
 	bring_up_monitor();
 	bring_up_lastdata();
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
 				     sizeof(data));
 	zassert_equal(fake.lastdata_calls, 0);
@@ -678,7 +688,7 @@ ZTEST(monitor, test_button_event_requests_the_next_event)
 	notify_lastdata(plain, sizeof(plain));
 	zassert_equal(fake.write_count, 1);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					PLEJD_CMD_EVENT_PREPARE };
+					static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare) };
 	expect_write(0, button_poll, sizeof(button_poll));
 }
 
@@ -756,7 +766,7 @@ ZTEST(monitor, test_button_poll_encryption_failure_is_reported_not_sent)
 	fake.lastdata_button_event = true;
 	crypt(plain, sizeof(plain), cipher);
 	/* Decryption works for the notification, then the key disappears. */
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, cipher,
 				     sizeof(cipher));
 	zassert_equal(fake.write_count, 0);
@@ -1098,13 +1108,13 @@ ZTEST(monitor, test_scene_queue_failure_does_not_block_later_requests)
 ZTEST(monitor, test_encryption_failure_drops_only_that_request)
 {
 	bring_up_monitor();
-	test_crypto_forget_key();
+	test_crypto_forget_key(crypto);
 	plejd_monitor_write_output(kDimmable, true, false, 0);
 	plejd_monitor_activate_scene(7);
 	run_work();
 	zassert_equal(fake.write_count, 0);
 
-	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
+	zassert_equal(crypto.Init(), 0);
 	plejd_monitor_write_output(kTunable, true, false, 0);
 	run_work();
 	zassert_equal(fake.write_count, 1);
@@ -1131,7 +1141,7 @@ ZTEST(monitor, test_disconnect_stops_polling)
 {
 	bring_up_monitor();
 	plejd_monitor_disconnected(conn, 0);
-	k_msleep(2 * PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(2 * Plejd::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 0);
 }
 

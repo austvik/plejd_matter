@@ -1,7 +1,9 @@
 #pragma once
 
 #include <errno.h>
+#include <optional>
 #include <stdint.h>
+#include <variant>
 
 #include <lib/support/CHIPMem.h>
 #include <platform/PlatformManager.h>
@@ -14,26 +16,38 @@
 
 namespace PlejdMatter {
 
-struct OutputUpdate {
-	uint8_t address;
+struct LightState {
 	bool on;
 	uint8_t level;
 	bool updateLevel;
-	bool updateReachability;
-	bool reachable;
-	bool updateColorTemperature;
-	uint16_t colorTemperatureMireds;
-	bool updateThermostat;
+};
+
+struct LightUpdate {
+	uint8_t address;
+	std::optional<LightState> state;
+	std::optional<uint16_t> colorTemperatureMireds;
+};
+
+struct ThermostatUpdate {
+	uint8_t address;
 	int16_t localTemperatureCenti;
 	bool localTemperatureKnown;
 	int16_t heatingSetpointCenti;
 	uint8_t thermostatMode;
 	bool heatingKnown;
 	bool heating;
-	bool updateScene;
+};
+
+struct SceneUpdate {
 	uint8_t sceneIndex;
 	bool sceneActive;
 };
+
+struct ReachabilityUpdate {
+	bool reachable;
+};
+
+using Update = std::variant<LightUpdate, ThermostatUpdate, SceneUpdate, ReachabilityUpdate>;
 
 class UpdateRouter {
 public:
@@ -47,7 +61,7 @@ public:
 	{
 	}
 
-	int ScheduleUpdate(const OutputUpdate &update)
+	int ScheduleUpdate(const Update &update)
 	{
 		auto *context = chip::Platform::New<Context>(Context{ this, update });
 		if (context == nullptr) {
@@ -80,7 +94,7 @@ public:
 private:
 	struct Context {
 		UpdateRouter *router;
-		OutputUpdate update;
+		Update update;
 	};
 
 	static void ApplyUpdate(intptr_t context)
@@ -90,40 +104,58 @@ private:
 		chip::Platform::Delete(pending);
 	}
 
-	void Dispatch(const OutputUpdate &update)
+	void Dispatch(const Update &update)
 	{
-		if (update.updateReachability) {
-			for (auto *provider : mLights) {
-				if (provider != nullptr) {
-					provider->SetReachable(update.reachable);
-				}
+		std::visit([this](const auto &value) { Dispatch(value); }, update);
+	}
+
+	void Dispatch(const ReachabilityUpdate &update)
+	{
+		for (auto *provider : mLights) {
+			if (provider != nullptr) {
+				provider->SetReachable(update.reachable);
 			}
-			for (auto *provider : mThermostats) {
-				if (provider != nullptr) {
-					provider->SetReachable(update.reachable);
-				}
+		}
+		for (auto *provider : mThermostats) {
+			if (provider != nullptr) {
+				provider->SetReachable(update.reachable);
 			}
-			for (auto *provider : mScenes) {
-				if (provider != nullptr) {
-					provider->SetReachable(update.reachable);
-				}
+		}
+		for (auto *provider : mScenes) {
+			if (provider != nullptr) {
+				provider->SetReachable(update.reachable);
 			}
-		} else if (update.updateScene) {
-			if (mScenes[update.sceneIndex] != nullptr) {
-				mScenes[update.sceneIndex]->SetState(update.sceneActive);
-			}
-		} else if (update.updateThermostat &&
-			   mThermostats[update.address] != nullptr) {
+		}
+	}
+
+	void Dispatch(const SceneUpdate &update)
+	{
+		if (mScenes[update.sceneIndex] != nullptr) {
+			mScenes[update.sceneIndex]->SetState(update.sceneActive);
+		}
+	}
+
+	void Dispatch(const ThermostatUpdate &update)
+	{
+		if (mThermostats[update.address] != nullptr) {
 			mThermostats[update.address]->SetState(
 				update.localTemperatureCenti, update.localTemperatureKnown,
 				update.heatingSetpointCenti, update.thermostatMode,
 				update.heatingKnown, update.heating);
-		} else if (mLights[update.address] != nullptr) {
-			mLights[update.address]->SetState(update.on, update.updateLevel,
-							  update.level);
-			if (update.updateColorTemperature) {
+		}
+	}
+
+	void Dispatch(const LightUpdate &update)
+	{
+		if (mLights[update.address] != nullptr) {
+			if (update.state) {
+				mLights[update.address]->SetState(
+					update.state->on, update.state->updateLevel,
+					update.state->level);
+			}
+			if (update.colorTemperatureMireds) {
 				mLights[update.address]->SetColorTemperature(
-					update.colorTemperatureMireds);
+					*update.colorTemperatureMireds);
 			}
 		}
 	}

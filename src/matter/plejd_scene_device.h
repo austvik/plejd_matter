@@ -11,7 +11,6 @@
 #include <lib/support/CHIPMem.h>
 
 #include "matter_bridged_device.h"
-#include "plejd_bridge.h"
 #include "plejd_matter_endpoints.h"
 
 namespace PlejdMatter {
@@ -30,12 +29,7 @@ public:
 		mDeviceTypeList = kBridgedSceneDeviceTypes;
 		mDeviceTypeListSize = ArraySize(kBridgedSceneDeviceTypes);
 		mDataVersion = static_cast<chip::DataVersion *>(
-			chip::Platform::MemoryAlloc(sizeof(chip::DataVersion) *
-						    mDataVersionSize));
-		if (mDataVersion != nullptr) {
-			memset(mDataVersion, 0,
-				    sizeof(chip::DataVersion) * mDataVersionSize);
-		}
+			chip::Platform::MemoryCalloc(mDataVersionSize, sizeof(*mDataVersion)));
 	}
 
 	bool IsReady() const { return mDataVersion != nullptr; }

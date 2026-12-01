@@ -8,17 +8,12 @@
 #include <zephyr/sys/util.h>
 
 #include "discovery.h"
-#include "plejd.h"
+#include "protocol.h"
 #include "uuids.h"
 
 LOG_MODULE_REGISTER(plejd_discovery, LOG_LEVEL_INF);
 
-Plejd::Discovery Plejd::Discovery::sInstance;
-
-Plejd::Discovery &Plejd::Discovery::Instance()
-{
-	return sInstance;
-}
+Plejd::Discovery *Plejd::Discovery::sActive;
 
 namespace Plejd {
 struct DiscoveryConnectionCallbacks {
@@ -36,25 +31,32 @@ BT_CONN_CB_DEFINE(conn_callbacks) = Plejd::DiscoveryConnectionCallbacks::Create(
 
 void Plejd::Discovery::Connected(struct bt_conn *conn, uint8_t err)
 {
-	Instance().OnConnected(conn, err);
+	if (sActive != nullptr) {
+		sActive->OnConnected(conn, err);
+	}
 }
 
 void Plejd::Discovery::Disconnected(struct bt_conn *conn, uint8_t reason)
 {
-	Instance().OnDisconnected(conn, reason);
+	if (sActive != nullptr) {
+		sActive->OnDisconnected(conn, reason);
+	}
 }
 
 void Plejd::Discovery::DeviceFound(const bt_addr_le_t *addr, int8_t rssi,
 				    uint8_t adv_type, struct net_buf_simple *ad)
 {
-	Instance().OnDeviceFound(addr, rssi, adv_type, ad);
+	if (sActive != nullptr) {
+		sActive->OnDeviceFound(addr, rssi, adv_type, ad);
+	}
 }
 
 uint8_t Plejd::Discovery::GattDiscovered(struct bt_conn *conn,
 					 const struct bt_gatt_attr *attr,
 					 struct bt_gatt_discover_params *params)
 {
-	return Instance().OnGattDiscovered(conn, attr, params);
+	return sActive != nullptr ? sActive->OnGattDiscovered(conn, attr, params) :
+		BT_GATT_ITER_STOP;
 }
 
 Plejd::Discovery::Device *Plejd::Discovery::GetDevice(const bt_addr_le_t *addr)
@@ -65,7 +67,7 @@ Plejd::Discovery::Device *Plejd::Discovery::GetDevice(const bt_addr_le_t *addr)
 		}
 	}
 
-	if (mDeviceCount == ARRAY_SIZE(mDevices)) {
+	if (mDeviceCount == mDevices.size()) {
 		if (!mLimitLogged) {
 			LOG_WRN("BLE discovery list full; ignoring further devices");
 			mLimitLogged = true;
@@ -114,12 +116,13 @@ void Plejd::Discovery::OnConnected(struct bt_conn *conn, uint8_t conn_err)
 	mGattHandles = {};
 	LOG_INF("Connected to P mesh; discovering Plejd GATT service");
 
-	mDiscoverParams = {};
-	mDiscoverParams.uuid = &Plejd::Uuids::kService.uuid;
-	mDiscoverParams.func = GattDiscovered;
-	mDiscoverParams.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
-	mDiscoverParams.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
-	mDiscoverParams.type = BT_GATT_DISCOVER_PRIMARY;
+	mDiscoverParams = {
+		.uuid = &Plejd::Uuids::kService.uuid,
+		.func = GattDiscovered,
+		.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE,
+		.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE,
+		.type = BT_GATT_DISCOVER_PRIMARY,
+	};
 
 	int err = bt_gatt_discover(conn, &mDiscoverParams);
 	if (err) {
@@ -150,7 +153,7 @@ void Plejd::Discovery::OnDeviceFound(const bt_addr_le_t *addr, int8_t rssi,
 	Device *device;
 
 	bt_data_parse(ad, AdvertisementName, name);
-	if (strcmp(name, PLEJD_ADVERTISED_NAME) != 0) {
+	if (strcmp(name, Plejd::Protocol::kAdvertisedName) != 0) {
 		return;
 	}
 
@@ -311,9 +314,13 @@ int Plejd::Discovery::Init(ReadyCallback ready,
 	if (ready == nullptr || disconnect_cb == nullptr) {
 		return -EINVAL;
 	}
+	if (sActive != nullptr && sActive != this) {
+		return -EALREADY;
+	}
 
 	mReadyCallback = ready;
 	mDisconnectedCallback = disconnect_cb;
+	sActive = this;
 	return 0;
 }
 

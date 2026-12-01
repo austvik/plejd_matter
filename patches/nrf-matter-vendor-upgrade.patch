@@ -1,0 +1,6 @@
+diff --git a/applications/matter_bridge/src/core/matter_bridged_device.cpp b/applications/matter_bridge/src/core/matter_bridged_device.cpp
+--- a/applications/matter_bridge/src/core/matter_bridged_device.cpp
++++ b/applications/matter_bridge/src/core/matter_bridged_device.cpp
+@@ -74 +74 @@
+-		return MakeZclCharString(zclVendorNameSpan, "Plejd");
++		return MakeZclCharString(zclVendorNameSpan, "Plejd Matter Bridge");

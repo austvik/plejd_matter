@@ -7,7 +7,7 @@ diff --git a/applications/matter_bridge/src/core/matter_bridged_device.cpp b/app
  	}
 +	case Clusters::BridgedDeviceBasicInformation::Attributes::VendorName::Id: {
 +		MutableByteSpan zclVendorNameSpan(buffer, maxReadLength);
-+		return MakeZclCharString(zclVendorNameSpan, "Plejd");
++		return MakeZclCharString(zclVendorNameSpan, "Plejd Matter Bridge");
 +	}
 +	case Clusters::BridgedDeviceBasicInformation::Attributes::ProductName::Id: {
 +		MutableByteSpan zclProductNameSpan(buffer, maxReadLength);

@@ -7,7 +7,6 @@
 
 #include "plejd/discovery.h"
 
-int plejd_monitor_init(void);
 int plejd_monitor_write_output(uint8_t address, bool on, bool set_level,
 			       uint8_t level);
 int plejd_monitor_write_color_temperature(uint8_t address, uint16_t mireds);

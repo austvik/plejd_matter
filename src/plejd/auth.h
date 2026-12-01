@@ -14,7 +14,9 @@ class Auth {
 public:
 	using CompleteCallback = void (*)(struct bt_conn *conn, int status);
 
-	static Auth &Instance();
+	Auth() = default;
+	Auth(const Auth &) = delete;
+	Auth &operator=(const Auth &) = delete;
 	int Start(struct bt_conn *conn, uint16_t auth_handle, uint16_t ping_handle,
 		  CompleteCallback complete);
 	void Cancel(struct bt_conn *conn);
@@ -22,10 +24,6 @@ public:
 private:
 	enum class WriteStage { None, Start, Response, Ping };
 	enum class ReadStage { None, Challenge, Ping };
-
-	Auth() = default;
-	Auth(const Auth &) = delete;
-	Auth &operator=(const Auth &) = delete;
 
 	void Finish(int status);
 	static int CalculateResponse(const uint8_t *challenge, uint8_t *response);
@@ -43,7 +41,6 @@ private:
 				    struct bt_gatt_read_params *params,
 				    const void *data, uint16_t length);
 
-	static Auth sInstance;
 	struct bt_conn *mConn{};
 	CompleteCallback mComplete{};
 	uint16_t mAuthHandle{};
