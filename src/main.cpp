@@ -25,7 +25,8 @@ int main(void)
 	}
 	static Plejd::Crypto crypto;
 	static Plejd::Auth auth;
-	static Plejd::Monitor monitor(crypto, auth);
+	static Plejd::Discovery discovery;
+	static Plejd::Monitor monitor(crypto, auth, discovery);
 	static Plejd::Watchdog watchdog;
 	if (crypto.Init()) {
 		return -EIO;
@@ -37,7 +38,7 @@ int main(void)
 		return err;
 	}
 
-	err = plejd_matter_start(monitor);
+	err = plejd_matter_start(monitor, discovery);
 	if (err) {
 		LOG_ERR("Matter gateway stopped: %d", err);
 		return err;

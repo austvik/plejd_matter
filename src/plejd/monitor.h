@@ -15,17 +15,23 @@
 
 namespace Plejd {
 
-struct plejd_control_request {
+enum class ControlKind {
+	kOutput,
+	kOutputWithLevel,
+	kScene,
+	kColorTemperature,
+	kThermostatSetpoint,
+	kThermostatMode,
+};
+
+struct ControlRequest {
+	ControlKind kind;
 	uint8_t address;
 	uint8_t level;
 	uint8_t scene_index;
 	uint16_t color_temperature_mireds;
+	uint16_t color_temperature_kelvin;
 	bool on;
-	bool set_scene;
-	bool set_level;
-	bool set_color_temperature;
-	bool set_thermostat_setpoint;
-	bool set_thermostat_mode;
 	int16_t thermostat_setpoint_deci;
 	uint8_t thermostat_mode;
 };
@@ -45,7 +51,8 @@ struct plejd_pending_control {
 
 class Monitor {
 public:
-	Monitor(Crypto &crypto, Auth &auth) : mCrypto(crypto), mAuth(auth) {}
+	Monitor(Crypto &crypto, Auth &auth, Discovery &discovery) :
+		mCrypto(crypto), mAuth(auth), mDiscovery(discovery) {}
 	Monitor(const Monitor &) = delete;
 	Monitor &operator=(const Monitor &) = delete;
 	// The initialized monitor must outlive all registered callbacks.
@@ -62,8 +69,8 @@ public:
 
 private:
 	friend struct MonitorTestAccess;
-	bool take_pending_control_request(struct plejd_control_request *request);
-	bool take_pending_scene_request(struct plejd_control_request *request);
+	bool take_pending_control_request(ControlRequest *request);
+	bool take_pending_scene_request(ControlRequest *request);
 	void clear_pending_control_requests();
 	void disconnect_current();
 	uint8_t lightlevel_notified(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
@@ -133,6 +140,7 @@ private:
 	static Monitor *instance;
 	Plejd::Crypto &mCrypto;
 	Plejd::Auth &mAuth;
+	Plejd::Discovery &mDiscovery;
 	struct bt_conn *plejd_conn{};
 	Plejd::GattHandles gatt_handles{};
 	bool monitor_active{};
@@ -154,7 +162,7 @@ private:
 		static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare),
 	};
 	uint8_t encrypted_button_poll_payload[sizeof(button_poll_payload)]{};
-	struct plejd_control_request active_control_request{};
+	ControlRequest active_control_request{};
 	uint8_t control_write_payload[10]{};
 	uint8_t encrypted_control_write_payload[sizeof(control_write_payload)]{};
 	bool control_write_pending{};

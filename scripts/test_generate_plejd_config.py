@@ -25,12 +25,12 @@ class DeviceMapTest(unittest.TestCase):
                     encoding="utf-8",
                 )
                 data = {
-                    "devices": [{"deviceId": "relay", "title": "Relay", "traits": 0}],
+                    "devices": [{"deviceId": "relay", "title": 'Lampa 💡 "A" \\', "traits": 0}],
                     "outputAddress": {"relay": [17]},
                 }
                 if with_scene:
                     data.update({
-                        "scenes": [{"sceneId": "scene", "title": "Evening"}],
+                        "scenes": [{"sceneId": "scene", "title": "Kväll 🌙"}],
                         "sceneIndex": {"scene": 7},
                         "inputSettings": [{"deviceId": "switch", "input": 2,
                                            "doubleClick": "scene"}],
@@ -48,6 +48,7 @@ class DeviceMapTest(unittest.TestCase):
                 test_source.write_text(
                     """
 #include <cassert>
+#include <cstring>
 #include "device_map.h"
 #include "plejd_config.h"
 
@@ -58,9 +59,11 @@ int main() {
     assert(Plejd::Config::kCryptoKey[15] == 15);
     assert(DeviceCount() == 1);
     assert(FindDevice(17) != nullptr && FindDevice(17)->endpoint_id == 3);
+    assert(std::strcmp(FindDevice(17)->name, "Lampa 💡 \\"A\\" \\\\") == 0);
     assert(SceneCount() == EXPECT_SCENE);
     if (EXPECT_SCENE) {
         assert(FindScene(7) != nullptr && FindScene(7)->endpoint_id == 4);
+        assert(std::strcmp(FindScene(7)->name, "Kväll 🌙") == 0);
         assert(FindSceneButton(31, 2) != nullptr &&
                FindSceneButton(31, 2)->scene_index == 7);
     } else {

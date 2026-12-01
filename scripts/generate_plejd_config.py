@@ -25,7 +25,16 @@ def read_env_file(path):
 
 
 def c_string(value):
-    return json.dumps(value, ensure_ascii=True)
+    encoded = value.encode("utf-8")
+    if b"\0" in encoded:
+        raise ValueError("Plejd strings cannot contain NUL bytes")
+    return '"' + "".join(
+        r"\"" if byte == 0x22 else
+        r"\\" if byte == 0x5C else
+        chr(byte) if 0x20 <= byte <= 0x7E else
+        f"\\{byte:03o}"
+        for byte in encoded
+    ) + '"'
 
 
 def parse_int(value):

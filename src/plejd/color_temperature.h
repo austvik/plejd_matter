@@ -1,19 +1,28 @@
 #pragma once
 
+#include <optional>
 #include <stdint.h>
 
 namespace Plejd {
 
 class ColorTemperature {
 public:
-	static constexpr ColorTemperature FromKelvin(uint16_t kelvin)
+	static constexpr std::optional<ColorTemperature> FromKelvin(uint16_t kelvin)
 	{
-		return ColorTemperature(kelvin, Convert(kelvin));
+		const auto mireds = Convert(kelvin);
+		if (!mireds) {
+			return std::nullopt;
+		}
+		return ColorTemperature(kelvin, *mireds);
 	}
 
-	static constexpr ColorTemperature FromMireds(uint16_t mireds)
+	static constexpr std::optional<ColorTemperature> FromMireds(uint16_t mireds)
 	{
-		return ColorTemperature(Convert(mireds), mireds);
+		const auto kelvin = Convert(mireds);
+		if (!kelvin) {
+			return std::nullopt;
+		}
+		return ColorTemperature(*kelvin, mireds);
 	}
 
 	constexpr uint16_t ToKelvin() const { return mKelvin; }
@@ -25,11 +34,17 @@ private:
 	{
 	}
 
-	static constexpr uint16_t Convert(uint16_t value)
+	static constexpr std::optional<uint16_t> Convert(uint16_t value)
 	{
-		return value == 0U ? 0U :
-			static_cast<uint16_t>((1000000U + static_cast<uint32_t>(value) / 2U) /
-					      value);
+		if (value == 0U) {
+			return 0U;
+		}
+		const uint32_t converted = (1000000U + static_cast<uint32_t>(value) / 2U) /
+					   value;
+		if (converted > UINT16_MAX) {
+			return std::nullopt;
+		}
+		return static_cast<uint16_t>(converted);
 	}
 
 	uint16_t mKelvin;

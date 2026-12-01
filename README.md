@@ -55,7 +55,7 @@ using Plejd's packed state for local temperature, heating setpoint, operating
 mode, and heating state. Setpoint and Off/Heat writes are sent through Plejd's
 thermostat commands. Their Groups cluster uses the same zero-membership
 behavior as lights. PWM-regulated climate outputs are not yet supported.
-Bridged endpoints report Plejd as the vendor, a type-specific product name,
+Bridged endpoints report Plejd Matter Bridge as the vendor, a type-specific product name,
 and the stable bridge ID as the serial number; diagnostics do not include the
 physical product model or serial number.
 Light commissioning, state reporting, and controls have been verified on

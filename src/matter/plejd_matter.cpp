@@ -297,13 +297,12 @@ CHIP_ERROR PostServerInit()
 
 } // namespace
 
-int plejd_matter_start(Plejd::Monitor &monitor)
+int plejd_matter_start(Plejd::Monitor &monitor, Plejd::Discovery &discovery)
 {
 	if (sStartup != nullptr) {
 		return -EALREADY;
 	}
-	static MatterStartup startup(monitor, Plejd::Discovery::Instance(),
-				     InitMatterBridge, IsCommissioned);
+	static MatterStartup startup(monitor, discovery, InitMatterBridge, IsCommissioned);
 	sStartup = &startup;
 	CHIP_ERROR err = Nrf::Matter::PrepareServer(
 		Nrf::Matter::InitData{ .mEventHandler = MatterEventHandler,
@@ -344,15 +343,14 @@ void plejd_matter_heartbeat(Plejd::Watchdog &watchdog)
 void plejd_matter_update_output(uint8_t address, bool on,
 					   uint8_t level, bool update_level)
 {
-	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ address, on, level, update_level,
-					   false, false });
+	(void)sUpdateRouter.ScheduleUpdate(LightUpdate{
+		address, LightState{ on, level, update_level }, std::nullopt });
 }
 
 void plejd_matter_update_color_temperature(uint8_t address,
 						      uint16_t mireds)
 {
-	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ address, false, 0, false, false,
-					   false, true, mireds });
+	(void)sUpdateRouter.ScheduleUpdate(LightUpdate{ address, std::nullopt, mireds });
 }
 
 void plejd_matter_update_thermostat(
@@ -360,29 +358,17 @@ void plejd_matter_update_thermostat(
 	bool local_temperature_known, int16_t heating_setpoint_centi,
 	uint8_t mode, bool heating_known, bool heating)
 {
-	OutputUpdate update{};
-	update.address = address;
-	update.updateThermostat = true;
-	update.localTemperatureCenti = local_temperature_centi;
-	update.localTemperatureKnown = local_temperature_known;
-	update.heatingSetpointCenti = heating_setpoint_centi;
-	update.thermostatMode = mode;
-	update.heatingKnown = heating_known;
-	update.heating = heating;
-	(void)sUpdateRouter.ScheduleUpdate(update);
+	(void)sUpdateRouter.ScheduleUpdate(ThermostatUpdate{
+		address, local_temperature_centi, local_temperature_known,
+		heating_setpoint_centi, mode, heating_known, heating });
 }
 
 void plejd_matter_update_scene(uint8_t scene_index, bool active)
 {
-	OutputUpdate update{};
-	update.updateScene = true;
-	update.sceneIndex = scene_index;
-	update.sceneActive = active;
-	(void)sUpdateRouter.ScheduleUpdate(update);
+	(void)sUpdateRouter.ScheduleUpdate(SceneUpdate{ scene_index, active });
 }
 
 void plejd_matter_set_reachable(bool reachable)
 {
-	(void)sUpdateRouter.ScheduleUpdate(OutputUpdate{ 0, false, 0, false, true,
-					   reachable });
+	(void)sUpdateRouter.ScheduleUpdate(ReachabilityUpdate{ reachable });
 }

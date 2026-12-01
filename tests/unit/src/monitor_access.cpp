@@ -42,11 +42,6 @@ int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 namespace Plejd {
 class MonitorTestDiscovery {
 public:
-	static MonitorTestDiscovery &Instance()
-	{
-		static MonitorTestDiscovery discovery;
-		return discovery;
-	}
 	void Disconnect(struct bt_conn *conn) { monitor_fake_discovery_disconnect(conn); }
 };
 
@@ -90,14 +85,16 @@ public:
 int test_monitor_init(Plejd::Crypto &crypto)
 {
 	static Plejd::MonitorTestAuth auth;
-	static Plejd::Monitor monitor(crypto, auth);
+	static Plejd::MonitorTestDiscovery discovery;
+	static Plejd::Monitor monitor(crypto, auth, discovery);
 	return monitor.Init();
 }
 
 int test_monitor_init_another(Plejd::Crypto &crypto)
 {
 	static Plejd::MonitorTestAuth auth;
-	static Plejd::Monitor monitor(crypto, auth);
+	static Plejd::MonitorTestDiscovery discovery;
+	static Plejd::Monitor monitor(crypto, auth, discovery);
 	return monitor.Init();
 }
 

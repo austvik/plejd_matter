@@ -58,7 +58,7 @@ void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 	Plejd::Monitor::Get().Disconnected(conn, reason);
 }
 
-bool Plejd::Monitor::take_pending_control_request(struct plejd_control_request *request)
+bool Plejd::Monitor::take_pending_control_request(ControlRequest *request)
 {
 	bool found = false;
 
@@ -74,32 +74,27 @@ bool Plejd::Monitor::take_pending_control_request(struct plejd_control_request *
 		}
 
 		request->address = address;
-		request->set_scene = false;
 		request->on = pending->on;
-		request->set_level = pending->set_level;
-		request->set_color_temperature =
-			!pending->set_level && pending->set_color_temperature;
-		request->set_thermostat_setpoint =
-			!pending->set_level && !request->set_color_temperature &&
-			pending->set_thermostat_setpoint;
-		request->set_thermostat_mode =
-			!pending->set_level && !request->set_color_temperature &&
-			!request->set_thermostat_setpoint &&
-			pending->set_thermostat_mode;
 		request->level = pending->level;
 		request->color_temperature_mireds =
 			pending->color_temperature_mireds;
 		request->thermostat_setpoint_deci =
 			pending->thermostat_setpoint_deci;
 		request->thermostat_mode = pending->thermostat_mode;
-		if (request->set_level) {
+		if (pending->set_level) {
+			request->kind = ControlKind::kOutputWithLevel;
 			pending->set_level = false;
-		} else if (request->set_color_temperature) {
+		} else if (pending->set_color_temperature) {
+			request->kind = ControlKind::kColorTemperature;
 			pending->set_color_temperature = false;
-		} else if (request->set_thermostat_setpoint) {
+		} else if (pending->set_thermostat_setpoint) {
+			request->kind = ControlKind::kThermostatSetpoint;
 			pending->set_thermostat_setpoint = false;
-		} else if (request->set_thermostat_mode) {
+		} else if (pending->set_thermostat_mode) {
+			request->kind = ControlKind::kThermostatMode;
 			pending->set_thermostat_mode = false;
+		} else {
+			request->kind = ControlKind::kOutput;
 		}
 		pending->valid = pending->set_level ||
 				 pending->set_color_temperature ||
@@ -114,7 +109,7 @@ bool Plejd::Monitor::take_pending_control_request(struct plejd_control_request *
 	return found;
 }
 
-bool Plejd::Monitor::take_pending_scene_request(struct plejd_control_request *request)
+bool Plejd::Monitor::take_pending_scene_request(ControlRequest *request)
 {
 	bool found = false;
 
@@ -129,7 +124,7 @@ bool Plejd::Monitor::take_pending_scene_request(struct plejd_control_request *re
 		pending_scene_requests[scene_index] = false;
 		request->address = 0;
 		request->scene_index = scene_index;
-		request->set_scene = true;
+		request->kind = ControlKind::kScene;
 		next_scene_index = (uint8_t)(scene_index + 1U);
 		found = true;
 		break;
@@ -153,7 +148,7 @@ void Plejd::Monitor::clear_pending_control_requests(void)
 
 void Plejd::Monitor::disconnect_current(void)
 {
-	Plejd::Discovery::Instance().Disconnect(plejd_conn);
+	mDiscovery.Disconnect(plejd_conn);
 }
 
 static const Plejd::DeviceMap::Device *find_device_by_address(uint8_t address)
@@ -398,29 +393,28 @@ void Plejd::Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
 
 	control_write_pending = false;
 	if (err) {
-		if (active_control_request.set_scene) {
+		if (active_control_request.kind == ControlKind::kScene) {
 			LOG_ERR("Plejd scene trigger write failed: index=%u error=%u",
 				active_control_request.scene_index, err);
 		} else {
 			LOG_ERR("Plejd output control write failed for address %u: %u",
 				active_control_request.address, err);
 		}
-	} else if (active_control_request.set_scene) {
+	} else if (active_control_request.kind == ControlKind::kScene) {
 		LOG_INF("Plejd scene trigger write completed: index=%u",
 			active_control_request.scene_index);
-	} else if (active_control_request.set_color_temperature) {
+	} else if (active_control_request.kind == ControlKind::kColorTemperature) {
 		LOG_INF("Plejd color temperature write completed: address %u "
 			"mireds %u (%u K)",
 			active_control_request.address,
 			active_control_request.color_temperature_mireds,
-			Plejd::ColorTemperature::FromMireds(
-				active_control_request.color_temperature_mireds).ToKelvin());
-	} else if (active_control_request.set_thermostat_setpoint) {
+			active_control_request.color_temperature_kelvin);
+	} else if (active_control_request.kind == ControlKind::kThermostatSetpoint) {
 		LOG_INF("Plejd thermostat setpoint write completed: address %u "
 			"setpoint_deci=%d",
 			active_control_request.address,
 			active_control_request.thermostat_setpoint_deci);
-	} else if (active_control_request.set_thermostat_mode) {
+	} else if (active_control_request.kind == ControlKind::kThermostatMode) {
 		LOG_INF("Plejd thermostat mode write completed: address %u mode=%u",
 			active_control_request.address,
 			active_control_request.thermostat_mode);
@@ -429,7 +423,7 @@ void Plejd::Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
 			"level %u (set_level %u)",
 			active_control_request.address, active_control_request.on,
 			active_control_request.level,
-			active_control_request.set_level);
+			active_control_request.kind == ControlKind::kOutputWithLevel);
 	}
 
 	(void)k_work_submit(&control_write_work);
@@ -437,7 +431,7 @@ void Plejd::Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
 
 void Plejd::Monitor::process_control_write(struct k_work *work)
 {
-	struct plejd_control_request request = { 0 };
+	ControlRequest request{};
 	size_t length;
 
 	ARG_UNUSED(work);
@@ -449,7 +443,7 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 	}
 
 	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
-		if (request.set_scene) {
+		if (request.kind == ControlKind::kScene) {
 			LOG_ERR("Dropping Plejd scene trigger while disconnected: index=%u",
 				request.scene_index);
 		} else {
@@ -459,7 +453,7 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 	}
 
 	active_control_request = request;
-	if (request.set_scene) {
+	if (request.kind == ControlKind::kScene) {
 		control_write_payload[0] = 0x00;
 		control_write_payload[1] = 0x01;
 		control_write_payload[2] = 0x10;
@@ -467,9 +461,17 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 		control_write_payload[4] = static_cast<uint8_t>(Plejd::Protocol::Command::kScene);
 		control_write_payload[5] = request.scene_index;
 		length = 6U;
-	} else if (request.set_color_temperature) {
-		uint16_t kelvin = Plejd::ColorTemperature::FromMireds(
-			request.color_temperature_mireds).ToKelvin();
+	} else if (request.kind == ControlKind::kColorTemperature) {
+		const auto temperature = Plejd::ColorTemperature::FromMireds(
+			request.color_temperature_mireds);
+		if (!temperature) {
+			LOG_ERR("Dropping unrepresentable Plejd color temperature: address %u mireds %u",
+				request.address, request.color_temperature_mireds);
+			(void)k_work_submit(&control_write_work);
+			return;
+		}
+		uint16_t kelvin = temperature->ToKelvin();
+		active_control_request.color_temperature_kelvin = kelvin;
 		const auto command = static_cast<uint16_t>(Plejd::Protocol::Command::kOutputSet);
 
 		control_write_payload[0] = request.address;
@@ -486,9 +488,9 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 		control_write_payload[9] =
 			(uint8_t)kelvin;
 		length = 10U;
-	} else if (request.set_thermostat_setpoint ||
-		   request.set_thermostat_mode) {
-		const auto command = static_cast<uint16_t>(request.set_thermostat_setpoint ?
+	} else if (request.kind == ControlKind::kThermostatSetpoint ||
+		   request.kind == ControlKind::kThermostatMode) {
+		const auto command = static_cast<uint16_t>(request.kind == ControlKind::kThermostatSetpoint ?
 			Plejd::Protocol::Command::kThermostatSetpoint :
 			Plejd::Protocol::Command::kThermostatMode);
 
@@ -497,7 +499,7 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 		control_write_payload[2] = Plejd::Protocol::kCmdTypeWrite;
 		control_write_payload[3] = (uint8_t)(command >> 8);
 		control_write_payload[4] = (uint8_t)command;
-		if (request.set_thermostat_setpoint) {
+		if (request.kind == ControlKind::kThermostatSetpoint) {
 			uint16_t setpoint =
 				(uint16_t)request.thermostat_setpoint_deci;
 			control_write_payload[5] = (uint8_t)setpoint;
@@ -512,13 +514,13 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 		control_write_payload[1] = 0x01;
 		control_write_payload[2] = 0x10;
 		control_write_payload[3] = 0x00;
-		control_write_payload[4] = request.set_level ?
+		control_write_payload[4] = request.kind == ControlKind::kOutputWithLevel ?
 			static_cast<uint8_t>(Plejd::Protocol::Command::kGroupOutputStateAndLevel) :
 			static_cast<uint8_t>(Plejd::Protocol::Command::kGroupOutputState);
 		control_write_payload[5] = request.on ? 0x01 : 0x00;
 		length = 6U;
 	}
-	if (request.set_level && !request.set_color_temperature) {
+	if (request.kind == ControlKind::kOutputWithLevel) {
 		control_write_payload[6] = request.level;
 		control_write_payload[7] = request.level;
 		length = 8U;
@@ -527,7 +529,7 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 	if (mCrypto.CryptLastdata(
 		    bt_conn_get_dst(plejd_conn), control_write_payload, length,
 		    encrypted_control_write_payload)) {
-		if (request.set_scene) {
+		if (request.kind == ControlKind::kScene) {
 			LOG_ERR("Could not encrypt Plejd scene trigger: index=%u",
 				request.scene_index);
 		} else {
@@ -549,7 +551,7 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 	int err = bt_gatt_write(plejd_conn, &control_write_params);
 	if (err) {
 		control_write_pending = false;
-		if (request.set_scene) {
+		if (request.kind == ControlKind::kScene) {
 			LOG_ERR("Queuing Plejd scene trigger failed: index=%u error=%d",
 				request.scene_index, err);
 		} else {
@@ -575,19 +577,13 @@ int Plejd::Monitor::WriteOutput(uint8_t address, bool on, bool set_level,
 		return -ENOTCONN;
 	}
 
-	plejd_control_request request{};
-	request.address = address;
-	request.level = level;
-	request.on = on;
-	request.set_level = set_level;
-
 	k_mutex_lock(&pending_control_mutex, K_FOREVER);
 	struct plejd_pending_control *pending =
 		&pending_control_requests[address];
 	pending->valid = true;
-	pending->on = request.on;
-	if (request.set_level) {
-		pending->level = request.level;
+	pending->on = on;
+	if (set_level) {
+		pending->level = level;
 		pending->set_level = true;
 	}
 	k_mutex_unlock(&pending_control_mutex);
@@ -609,6 +605,9 @@ int Plejd::Monitor::WriteColorTemperature(uint8_t address, uint16_t mireds)
 	}
 	if (mireds < device->color_temp_min_mireds ||
 	    mireds > device->color_temp_max_mireds) {
+		return -EINVAL;
+	}
+	if (!Plejd::ColorTemperature::FromMireds(mireds)) {
 		return -EINVAL;
 	}
 	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {

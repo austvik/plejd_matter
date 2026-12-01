@@ -5,10 +5,11 @@
 
 namespace Plejd {
 class Monitor;
+class Discovery;
 class Watchdog;
 }
 
-int plejd_matter_start(Plejd::Monitor &monitor);
+int plejd_matter_start(Plejd::Monitor &monitor, Plejd::Discovery &discovery);
 void plejd_matter_update_output(uint8_t address, bool on, uint8_t level,
 				bool update_level);
 void plejd_matter_update_color_temperature(uint8_t address, uint16_t mireds);

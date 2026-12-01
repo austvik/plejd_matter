@@ -209,7 +209,13 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 		return;
 	}
 
-	uint16_t mireds = Plejd::ColorTemperature::FromKelvin(kelvin).ToMireds();
+	const auto temperature = Plejd::ColorTemperature::FromKelvin(kelvin);
+	if (!temperature) {
+		LOG_WRN("Ignoring unrepresentable Plejd color temperature: address %u kelvin %u",
+			address, kelvin);
+		return;
+	}
+	uint16_t mireds = temperature->ToMireds();
 
 	if (mireds < device->color_temp_min_mireds ||
 	    mireds > device->color_temp_max_mireds) {

@@ -364,6 +364,14 @@ ZTEST(plejd_state, test_color_temperature_out_of_range_is_dropped)
 	zassert_equal(color_count, 0);
 }
 
+ZTEST(plejd_state, test_unrepresentable_color_temperature_is_dropped)
+{
+	uint8_t payload[2] = { 0x00, 0x0f };
+	zassert_equal(lastdata(kTunable, Plejd::Protocol::Command::kTunableWhiteTemperature,
+			       payload, 2), 0);
+	zassert_equal(color_count, 0);
+}
+
 ZTEST(plejd_state, test_color_temperature_ignored_for_non_tunable_device)
 {
 	uint8_t payload[2] = { 0x0c, 0xe4 };

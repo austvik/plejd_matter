@@ -528,17 +528,10 @@ ZTEST(plejd_matter_updates, test_light_updates_are_copied_and_dispatched_in_orde
 {
 	PlejdOnOffProvider light(255, true, true);
 	update_lights[255] = &light;
-	OutputUpdate update{};
-	update.address = 255;
-	update.on = true;
-	update.updateLevel = true;
-	update.level = 100;
-	update.updateColorTemperature = true;
-	update.colorTemperatureMireds = 320;
+	LightUpdate update{ 255, LightState{ true, 100, true }, 320 };
 	zassert_equal(update_router.ScheduleUpdate(update), 0);
-	update.on = false;
-	update.level = 40;
-	update.updateColorTemperature = false;
+	update.state = LightState{ false, 40, true };
+	update.colorTemperatureMireds.reset();
 	zassert_equal(update_router.ScheduleUpdate(update), 0);
 	zassert_equal(calls.count, 0);
 	zassert_equal(matter_fake_live_allocations(), 2);
@@ -556,7 +549,7 @@ ZTEST(plejd_matter_updates, test_light_updates_are_copied_and_dispatched_in_orde
 	zassert_equal(matter_fake_live_allocations(), 0);
 }
 
-ZTEST(plejd_matter_updates, test_reachability_broadcast_and_priority)
+ZTEST(plejd_matter_updates, test_reachability_broadcast)
 {
 	PlejdOnOffProvider light(1, false, false);
 	PlejdOnOffProvider other(255, false, false);
@@ -566,13 +559,7 @@ ZTEST(plejd_matter_updates, test_reachability_broadcast_and_priority)
 	update_lights[255] = &other;
 	update_thermostats[2] = &thermostat;
 	update_scenes[255] = &scene;
-	OutputUpdate update{};
-	update.updateReachability = true;
-	update.reachable = false;
-	update.updateScene = true;
-	update.sceneIndex = 255;
-	update.sceneActive = true;
-	zassert_equal(update_router.ScheduleUpdate(update), 0);
+	zassert_equal(update_router.ScheduleUpdate(ReachabilityUpdate{ false }), 0);
 	run_scheduled();
 	zassert_equal(calls.count, 4);
 	zassert_equal(calls.notifications[0].provider, &light);
@@ -587,32 +574,40 @@ ZTEST(plejd_matter_updates, test_reachability_broadcast_and_priority)
 	zassert_equal(matter_fake_live_allocations(), 0);
 }
 
+ZTEST(plejd_matter_updates, test_color_update_does_not_change_light_state)
+{
+	PlejdOnOffProvider light(29, true, true);
+	update_lights[29] = &light;
+	zassert_equal(update_router.ScheduleUpdate(
+		LightUpdate{ 29, LightState{ true, 0, false }, std::nullopt }), 0);
+	run_scheduled();
+	zassert_equal(calls.count, 1);
+	zassert_true(value_at<bool>(0));
+
+	zassert_equal(update_router.ScheduleUpdate(
+		LightUpdate{ 29, std::nullopt, 320 }), 0);
+	run_scheduled();
+	zassert_equal(calls.count, 2);
+	expect_notification(1, ColorControl::Id,
+			    ColorControl::Attributes::ColorTemperatureMireds::Id);
+	zassert_equal(value_at<uint16_t>(1), 320);
+}
+
 ZTEST(plejd_matter_updates, test_thermostat_and_scene_dispatch_and_missing_entries)
 {
 	PlejdThermostatProvider thermostat(36, 1500, 2700);
 	PlejdSceneProvider scene(7, pulse_handler);
 	update_thermostats[36] = &thermostat;
 	update_scenes[7] = &scene;
-	OutputUpdate update{};
-	update.address = 36;
-	update.updateThermostat = true;
-	update.localTemperatureCenti = 2150;
-	update.localTemperatureKnown = true;
-	update.heatingSetpointCenti = 2300;
-	update.thermostatMode = 0;
-	update.heatingKnown = true;
-	update.heating = true;
-	zassert_equal(update_router.ScheduleUpdate(update), 0);
+	ThermostatUpdate thermostatUpdate{ 36, 2150, true, 2300, 0, true, true };
+	zassert_equal(update_router.ScheduleUpdate(thermostatUpdate), 0);
 	run_scheduled();
 	zassert_equal(calls.count, 5);
 	zassert_equal(calls.notifications[0].provider, &thermostat);
 	zassert_equal(value_at<int16_t>(0), 2150);
 	zassert_equal(value_at<int16_t>(2), 2300);
 
-	update = {};
-	update.updateScene = true;
-	update.sceneIndex = 7;
-	update.sceneActive = true;
+	SceneUpdate update{ 7, true };
 	zassert_equal(update_router.ScheduleUpdate(update), 0);
 	run_scheduled();
 	zassert_equal(calls.count, 6);
@@ -627,10 +622,8 @@ ZTEST(plejd_matter_updates, test_thermostat_and_scene_dispatch_and_missing_entri
 	update.sceneIndex = 8;
 	zassert_equal(update_router.ScheduleUpdate(update), 0);
 	run_scheduled();
-	update = {};
-	update.address = 37;
-	update.updateThermostat = true;
-	zassert_equal(update_router.ScheduleUpdate(update), 0);
+	thermostatUpdate.address = 37;
+	zassert_equal(update_router.ScheduleUpdate(thermostatUpdate), 0);
 	run_scheduled();
 	zassert_equal(calls.count, 7);
 	zassert_equal(matter_fake_live_allocations(), 0);
@@ -659,7 +652,7 @@ ZTEST(plejd_matter_updates, test_scene_pulse_is_routed_to_owner)
 
 ZTEST(plejd_matter_updates, test_allocation_and_scheduling_failures_release_memory)
 {
-	OutputUpdate update{};
+	LightUpdate update{};
 	matter_fake_fail_alloc(true);
 	zassert_equal(update_router.ScheduleUpdate(update), -ENOMEM);
 	zassert_equal(scheduled_count, 0);

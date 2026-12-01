@@ -28,8 +28,31 @@ else()
 		RESULT_VARIABLE PLEJD_NRF_PATCH_REVERSE_CHECK_RESULT
 	)
 	if(NOT PLEJD_NRF_PATCH_REVERSE_CHECK_RESULT EQUAL 0)
-		message(FATAL_ERROR
-			"The NCS submodule does not match the Plejd Matter bridge patch.")
+		# Upgrade the earlier version of this patch without reverting other SDK changes.
+		file(READ "${PLEJD_NRF_MATTER_PATCH}" PLEJD_NRF_PATCH_CONTENT)
+		string(REPLACE "\"Plejd Matter Bridge\"" "\"Plejd\""
+			PLEJD_NRF_OLD_PATCH_CONTENT "${PLEJD_NRF_PATCH_CONTENT}")
+		set(PLEJD_NRF_OLD_PATCH "${CMAKE_CURRENT_BINARY_DIR}/plejd-nrf-old.patch")
+		file(WRITE "${PLEJD_NRF_OLD_PATCH}" "${PLEJD_NRF_OLD_PATCH_CONTENT}")
+		execute_process(
+			COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+				apply --reverse --check "${PLEJD_NRF_OLD_PATCH}"
+			RESULT_VARIABLE PLEJD_NRF_OLD_PATCH_CHECK_RESULT
+		)
+		if(NOT PLEJD_NRF_OLD_PATCH_CHECK_RESULT EQUAL 0)
+			message(FATAL_ERROR
+				"The NCS submodule does not match the Plejd Matter bridge patch.")
+		endif()
+		execute_process(
+			COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+				apply --unidiff-zero "${CMAKE_CURRENT_SOURCE_DIR}/patches/nrf-matter-vendor-upgrade.patch"
+			RESULT_VARIABLE PLEJD_NRF_UPGRADE_RESULT
+			ERROR_VARIABLE PLEJD_NRF_UPGRADE_ERROR
+		)
+		if(NOT PLEJD_NRF_UPGRADE_RESULT EQUAL 0)
+			message(FATAL_ERROR
+				"Could not upgrade the Plejd Matter bridge patch: ${PLEJD_NRF_UPGRADE_ERROR}")
+		endif()
 	endif()
 endif()
 
