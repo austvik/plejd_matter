@@ -5,7 +5,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from generate_plejd_config import device_map, generate_config, scene_button_map, scene_map
+from generate_plejd_config import (
+    device_map,
+    generate_config,
+    motion_map,
+    scene_button_map,
+    scene_map,
+)
 
 
 class DeviceMapTest(unittest.TestCase):
@@ -32,9 +38,21 @@ class DeviceMapTest(unittest.TestCase):
                     data.update({
                         "scenes": [{"sceneId": "scene", "title": "Kväll 🌙"}],
                         "sceneIndex": {"scene": 7},
+                        "rooms": [{"roomId": "hall", "title": "Hall"}],
+                        "motionSensors": [
+                            {"deviceId": "motion", "input": 0, "active": True}
+                        ],
                         "inputSettings": [{"deviceId": "switch", "input": 2,
                                            "doubleClick": "scene"}],
-                        "inputAddress": {"switch": {"2": 31}},
+                        "inputAddress": {
+                            "switch": {"2": 31},
+                            "motion": {"0": 46},
+                        },
+                    })
+                    data["devices"].append({
+                        "deviceId": "motion",
+                        "roomId": "hall",
+                        "traits": 0,
                     })
                 diagnostics.write_text(json.dumps({"data": data}), encoding="utf-8")
                 config_header = root / "plejd_config.h"
@@ -66,9 +84,15 @@ int main() {
         assert(std::strcmp(FindScene(7)->name, "Kväll 🌙") == 0);
         assert(FindSceneButton(31, 2) != nullptr &&
                FindSceneButton(31, 2)->scene_index == 7);
+        assert(MotionCount() == 1);
+        assert(FindMotion(46) != nullptr);
+        assert(FindMotion(46)->endpoint_id == 5);
+        assert(std::strcmp(FindMotion(46)->name, "Hall motion") == 0);
     } else {
         assert(FindScene(7) == nullptr);
         assert(FindSceneButton(31, 2) == nullptr);
+        assert(MotionCount() == 0);
+        assert(FindMotion(46) == nullptr);
     }
 }
 """,
@@ -83,6 +107,29 @@ int main() {
                     "-o", str(executable),
                 ], check=True)
                 subprocess.run([str(executable)], check=True)
+
+    def test_motion_map_uses_input_address_and_room_name(self):
+        data = {
+            "devices": [{"deviceId": "sensor", "roomId": "room"}],
+            "rooms": [{"roomId": "room", "title": "Hallway"}],
+            "motionSensors": [
+                {"deviceId": "sensor", "input": 1, "active": True}
+            ],
+            "inputAddress": {"sensor": {"1": 46}},
+        }
+
+        self.assertEqual(
+            motion_map(data, endpoint_base=40),
+            [(46, 1, "Hallway motion", "Hallway", False, 40)],
+        )
+
+        data["outputAddress"] = {"sensor": {"0": 46}}
+        data["motionSensors"][0]["input"] = 0
+        data["inputAddress"]["sensor"] = {"0": 46}
+        self.assertEqual(
+            motion_map(data, endpoint_base=40),
+            [(46, 0, "Hallway motion", "Hallway", True, 40)],
+        )
 
     def test_device_traits_identify_dimmable_outputs(self):
         data = {

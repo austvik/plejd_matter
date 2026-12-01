@@ -18,6 +18,7 @@ static int fake_write_setpoint(uint8_t, int16_t);
 static int fake_write_mode(uint8_t, uint8_t);
 static int fake_activate_scene(uint8_t);
 static void fake_update_scene(uint8_t, bool);
+static void fake_update_motion(uint8_t, bool);
 
 #define plejd_monitor_write_output fake_write_output
 #define plejd_monitor_write_color_temperature fake_write_color
@@ -25,6 +26,7 @@ static void fake_update_scene(uint8_t, bool);
 #define plejd_monitor_write_thermostat_mode fake_write_mode
 #define plejd_monitor_activate_scene fake_activate_scene
 #define plejd_matter_update_scene fake_update_scene
+#define plejd_matter_update_motion fake_update_motion
 
 #include "matter/plejd_light_provider.h"
 #include "matter/plejd_scene_provider.h"
@@ -38,6 +40,7 @@ static void fake_update_scene(uint8_t, bool);
 #undef plejd_monitor_write_thermostat_mode
 #undef plejd_monitor_activate_scene
 #undef plejd_matter_update_scene
+#undef plejd_matter_update_motion
 
 using namespace PlejdMatter;
 using Status = chip::Protocols::InteractionModel::Status;
@@ -65,6 +68,9 @@ struct Calls {
 	int sceneUpdates;
 	uint8_t sceneIndex;
 	bool sceneActive;
+	int motionUpdates;
+	uint8_t motionAddress;
+	bool motionOccupied;
 	Notification notifications[16];
 	size_t count;
 };
@@ -84,7 +90,9 @@ CHIP_ERROR schedule_result;
 PlejdOnOffProvider *update_lights[UpdateRouter::kAddressCount];
 PlejdThermostatProvider *update_thermostats[UpdateRouter::kAddressCount];
 PlejdSceneProvider *update_scenes[UpdateRouter::kSceneCount];
-UpdateRouter update_router(update_lights, update_thermostats, update_scenes);
+PlejdMotionProvider *update_motions[UpdateRouter::kAddressCount];
+UpdateRouter update_router(update_lights, update_thermostats, update_scenes,
+			   update_motions);
 
 void before(void *)
 {
@@ -97,6 +105,7 @@ void before_updates(void *)
 	memset(update_lights, 0, sizeof(update_lights));
 	memset(update_thermostats, 0, sizeof(update_thermostats));
 	memset(update_scenes, 0, sizeof(update_scenes));
+	memset(update_motions, 0, sizeof(update_motions));
 	scheduled_count = 0;
 	schedule_result = CHIP_NO_ERROR;
 	matter_fake_reset();
@@ -221,6 +230,13 @@ static void fake_update_scene(uint8_t scene, bool active)
 	++calls.sceneUpdates;
 	calls.sceneIndex = scene;
 	calls.sceneActive = active;
+}
+
+static void fake_update_motion(uint8_t address, bool occupied)
+{
+	++calls.motionUpdates;
+	calls.motionAddress = address;
+	calls.motionOccupied = occupied;
 }
 
 ZTEST_SUITE(plejd_provider, NULL, NULL, before, NULL, NULL);
@@ -555,17 +571,20 @@ ZTEST(plejd_matter_updates, test_reachability_broadcast)
 	PlejdOnOffProvider other(255, false, false);
 	PlejdThermostatProvider thermostat(2, 1500, 2700);
 	PlejdSceneProvider scene(255, pulse_handler);
+	PlejdMotionProvider motion(46, pulse_handler);
 	update_lights[1] = &light;
 	update_lights[255] = &other;
 	update_thermostats[2] = &thermostat;
 	update_scenes[255] = &scene;
+	update_motions[46] = &motion;
 	zassert_equal(update_router.ScheduleUpdate(ReachabilityUpdate{ false }), 0);
 	run_scheduled();
-	zassert_equal(calls.count, 4);
+	zassert_equal(calls.count, 5);
 	zassert_equal(calls.notifications[0].provider, &light);
 	zassert_equal(calls.notifications[1].provider, &other);
 	zassert_equal(calls.notifications[2].provider, &thermostat);
 	zassert_equal(calls.notifications[3].provider, &scene);
+	zassert_equal(calls.notifications[4].provider, &motion);
 	for (size_t i = 0; i < calls.count; ++i) {
 		expect_notification(i, BridgedDeviceBasicInformation::Id,
 				    BridgedDeviceBasicInformation::Attributes::Reachable::Id);
@@ -591,6 +610,35 @@ ZTEST(plejd_matter_updates, test_color_update_does_not_change_light_state)
 	expect_notification(1, ColorControl::Id,
 			    ColorControl::Attributes::ColorTemperatureMireds::Id);
 	zassert_equal(value_at<uint16_t>(1), 320);
+}
+
+ZTEST(plejd_matter_updates, test_motion_updates_and_clear)
+{
+	PlejdMotionProvider motion(46, pulse_handler);
+	update_motions[46] = &motion;
+
+	motion.SetOccupied(true);
+	zassert_equal(calls.count, 1);
+	expect_notification(0, OccupancySensing::Id,
+			    OccupancySensing::Attributes::Occupancy::Id);
+	zassert_equal(value_at<uint8_t>(0), 1U);
+	motion.SetOccupied(true);
+	zassert_equal(calls.count, 1);
+	motion.Clear();
+	zassert_equal(calls.motionUpdates, 1);
+	zassert_equal(calls.motionAddress, 46U);
+	zassert_false(calls.motionOccupied);
+	motion.SetOccupied(false);
+	zassert_equal(calls.count, 2);
+	zassert_equal(value_at<uint8_t>(1), 0U);
+
+	MotionUpdate update{ 46, true };
+	zassert_equal(update_router.ScheduleUpdate(update), 0);
+	run_scheduled();
+	zassert_equal(calls.count, 3);
+	zassert_equal(calls.notifications[2].provider, &motion);
+	zassert_equal(value_at<uint8_t>(2), 1U);
+	motion.SetOccupied(false);
 }
 
 ZTEST(plejd_matter_updates, test_thermostat_and_scene_dispatch_and_missing_entries)

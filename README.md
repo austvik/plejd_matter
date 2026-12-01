@@ -1,7 +1,8 @@
 # Plejd Matter Gateway
 
-A gateway that reads and controls Plejd Bluetooth Mesh lights and supported
-non-PWM thermostats through Matter. Mapped lights support On/Off; outputs
+A gateway that reads and controls Plejd Bluetooth Mesh lights, supported
+non-PWM thermostats, and configured motion sensors through Matter. Mapped
+lights support On/Off; outputs
 marked dimmable by Plejd also expose brightness control. Tunable-white outputs
 expose Matter color-temperature control when their Plejd diagnostics include
 the `TEMP` trait and range.
@@ -9,13 +10,18 @@ the `TEMP` trait and range.
 ## Apple Home
 
 The bridge exposes light dimming, color temperature, scenes, thermostats, and
-device information in Apple Home:
+motion occupancy in Apple Home:
 
 <img src="images/AppleHomeDimmer.PNG" alt="Apple Home light brightness control" width="160">
 <img src="images/AppleHomeColorTemp.PNG" alt="Apple Home light color temperature control" width="160">
 <img src="images/AppleHomeScene.PNG" alt="Apple Home scene accessory" width="160">
 <img src="images/AppleHomeTermostat.PNG" alt="Apple Home thermostat control" width="160">
 <img src="images/AppleHomeDeviceInfo.PNG" alt="Apple Home bridged device information" width="160">
+<img src="images/AppleHomeOccupancy.PNG" alt="Apple Home occupancy sensors" width="160">
+
+To find the motion sensors in Apple Home, tap the three-dot menu, select
+**Default Room**, and open **Occupancy**. They also appear as automation
+triggers.
 
 ## Target hardware
 
@@ -91,6 +97,46 @@ so their dynamic clusters are dispatched. Dynamic endpoint Descriptor lists
 are bounded by the generated Matter attribute buffer size to prevent endpoint
 registration failures.
 Unrelated BLE advertisers are ignored.
+
+## Unsupported device types and protocol features
+
+The following pyplejd capabilities are not exposed by this bridge:
+
+- **Covers and blinds:** Plejd window-control position, direction, stop, and
+  tilt mini-packages are not implemented. This installation currently reports
+  no coverable devices.
+- **PWM-regulated thermostats:** only non-PWM temperature regulation is
+  supported. PWM duty commands and limits are deliberately not generated for
+  the current installation, which has no PWM thermostats.
+- **Ambient light as a sensor:** pyplejd can receive a bright/dark threshold
+  from a motion-sensor event, but no numeric lux value is reliably available
+  through the implemented path.
+- **Contact sensors:** the current pyplejd model has no Plejd door/window
+  contact-sensor device class, and none are present in the current
+  diagnostics.
+
+The current installation contains one active WMS-01 and one active CCL-01
+motion input. WMS-01 emits motion-source LastData mini-packages, while CCL-01
+uses the state of its attached output to indicate activity. Both are exposed as
+Matter Occupancy Sensing endpoints. Occupancy clears when an attached CCL-01
+output turns off, or after 75 seconds without a new motion event. The
+bright/dark threshold and raw battery value are not exposed because their
+values cannot be mapped reliably to Matter illuminance or battery percentage.
+These events are received through the connected powered mesh node, so the
+motion devices do not need to be BLE connection targets or have Plejd power
+adapters.
+
+GWY-01 is not a distinct Plejd protocol device in pyplejd. “Gateway” there
+means whichever powered mesh node the BLE client selected as its connection
+point. The Matter bridge therefore does not expose a GWY-01 endpoint or obtain
+special telemetry from it.
+
+The bridge polls Plejd light level every five seconds and disconnects when a
+queued poll fails, so this already acts as a stronger connectivity heartbeat
+than pyplejd's three-minute ping. A dedicated ping can verify challenge/ping
+characteristic responsiveness, but is redundant for normal liveness while the
+state poll succeeds and would add BLE traffic. Plejd time synchronization is
+not implemented.
 
 ## Firmware modules
 

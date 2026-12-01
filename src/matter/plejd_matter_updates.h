@@ -11,6 +11,7 @@
 #include <zephyr/logging/log.h>
 
 #include "plejd_light_provider.h"
+#include "plejd_motion_provider.h"
 #include "plejd_scene_provider.h"
 #include "plejd_thermostat_provider.h"
 
@@ -43,11 +44,17 @@ struct SceneUpdate {
 	bool sceneActive;
 };
 
+struct MotionUpdate {
+	uint8_t address;
+	bool occupied;
+};
+
 struct ReachabilityUpdate {
 	bool reachable;
 };
 
-using Update = std::variant<LightUpdate, ThermostatUpdate, SceneUpdate, ReachabilityUpdate>;
+using Update = std::variant<LightUpdate, ThermostatUpdate, SceneUpdate,
+			    MotionUpdate, ReachabilityUpdate>;
 
 class UpdateRouter {
 public:
@@ -56,8 +63,10 @@ public:
 
 	UpdateRouter(PlejdOnOffProvider *(&lights)[kAddressCount],
 		     PlejdThermostatProvider *(&thermostats)[kAddressCount],
-		     PlejdSceneProvider *(&scenes)[kSceneCount])
-		: mLights(lights), mThermostats(thermostats), mScenes(scenes)
+		     PlejdSceneProvider *(&scenes)[kSceneCount],
+		     PlejdMotionProvider *(&motions)[kAddressCount])
+		: mLights(lights), mThermostats(thermostats), mScenes(scenes),
+		  mMotions(motions)
 	{
 	}
 
@@ -85,6 +94,17 @@ public:
 		for (auto *provider : mScenes) {
 			if (provider != nullptr && provider->OwnsPulseResetWork(work)) {
 				provider->HandlePulseReset();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool HandleMotionClear(const struct k_work_delayable *work)
+	{
+		for (auto *provider : mMotions) {
+			if (provider != nullptr && provider->OwnsClearWork(work)) {
+				provider->Clear();
 				return true;
 			}
 		}
@@ -126,12 +146,24 @@ private:
 				provider->SetReachable(update.reachable);
 			}
 		}
+		for (auto *provider : mMotions) {
+			if (provider != nullptr) {
+				provider->SetReachable(update.reachable);
+			}
+		}
 	}
 
 	void Dispatch(const SceneUpdate &update)
 	{
 		if (mScenes[update.sceneIndex] != nullptr) {
 			mScenes[update.sceneIndex]->SetState(update.sceneActive);
+		}
+	}
+
+	void Dispatch(const MotionUpdate &update)
+	{
+		if (mMotions[update.address] != nullptr) {
+			mMotions[update.address]->SetOccupied(update.occupied);
 		}
 	}
 
@@ -163,6 +195,7 @@ private:
 	PlejdOnOffProvider *(&mLights)[kAddressCount];
 	PlejdThermostatProvider *(&mThermostats)[kAddressCount];
 	PlejdSceneProvider *(&mScenes)[kSceneCount];
+	PlejdMotionProvider *(&mMotions)[kAddressCount];
 };
 
 } // namespace PlejdMatter

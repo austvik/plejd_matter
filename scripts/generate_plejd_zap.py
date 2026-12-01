@@ -12,6 +12,7 @@ def generate_zap(
     thermostat_path,
     temperature_sensor_path,
     output_path,
+    occupancy_path=None,
 ):
     bridge = json.loads(bridge_path.read_text(encoding="utf-8"))
     dimmable_light = json.loads(
@@ -23,6 +24,11 @@ def generate_zap(
     thermostat = json.loads(thermostat_path.read_text(encoding="utf-8"))
     temperature_sensor = json.loads(
         temperature_sensor_path.read_text(encoding="utf-8")
+    )
+    occupancy = (
+        json.loads(occupancy_path.read_text(encoding="utf-8"))
+        if occupancy_path is not None
+        else None
     )
     endpoint_types = bridge.get("endpointTypes")
     if not isinstance(endpoint_types, list):
@@ -169,6 +175,32 @@ def generate_zap(
         )
     thermostat_type["clusters"].append(copy.deepcopy(temperature_measurement))
     thermostat_type["clusters"].append(copy.deepcopy(onoff_server_cluster))
+    if occupancy is not None:
+        occupancy_type = next(
+            (
+                endpoint_type
+                for endpoint_type in occupancy.get("endpointTypes", [])
+                if endpoint_type.get("deviceTypeName") == "MA-occupancysensor"
+            ),
+            None,
+        )
+        if occupancy_type is None:
+            raise ValueError("Matter occupancy ZAP has no MA-occupancysensor type")
+        occupancy_cluster = next(
+            (
+                cluster
+                for cluster in occupancy_type.get("clusters", [])
+                if cluster.get("name") == "Occupancy Sensing"
+                and cluster.get("side") == "server"
+                and cluster.get("enabled")
+            ),
+            None,
+        )
+        if occupancy_cluster is None:
+            raise ValueError(
+                "Matter occupancy ZAP has no enabled server Occupancy Sensing cluster"
+            )
+        thermostat_type["clusters"].append(copy.deepcopy(occupancy_cluster))
     # ZAP generates command dispatch only for clusters on assigned endpoints.
     thermostat_type["clusters"].extend(
         copy.deepcopy(cluster) for cluster in light_clusters.values()
@@ -214,16 +246,23 @@ def generate_matter(
     thermostat_path,
     temperature_sensor_path,
     output_path,
+    occupancy_path=None,
 ):
     bridge = bridge_path.read_text(encoding="utf-8")
     dimmable_light = dimmable_light_path.read_text(encoding="utf-8")
     tunable_white_light = tunable_white_light_path.read_text(encoding="utf-8")
     thermostat = thermostat_path.read_text(encoding="utf-8")
     temperature_sensor = temperature_sensor_path.read_text(encoding="utf-8")
+    occupancy = (
+        occupancy_path.read_text(encoding="utf-8")
+        if occupancy_path is not None
+        else None
+    )
     cluster_markers = (
         ("cluster LevelControl = 8", "server cluster LevelControl"),
         ("cluster ColorControl = 768", "server cluster ColorControl"),
         ("cluster Thermostat = 513", "server cluster Thermostat"),
+        ("cluster OccupancySensing = 1030", "server cluster OccupancySensing"),
     )
 
     if any(
@@ -246,6 +285,13 @@ def generate_matter(
             temperature_sensor, "server cluster TemperatureMeasurement"
         ),
     ]
+    if occupancy is not None:
+        cluster_definitions.append(
+            extract_idl_block(occupancy, cluster_markers[3][0])
+        )
+        server_definitions.append(
+            extract_idl_block(occupancy, cluster_markers[3][1])
+        )
     if "server cluster Switch" in bridge:
         switch_server = extract_idl_block(bridge, "server cluster Switch")
         bridge = bridge.replace(switch_server, "", 1)
@@ -297,12 +343,14 @@ def main():
     parser.add_argument("--tunable-white-light-zap", type=Path, required=True)
     parser.add_argument("--thermostat-zap", type=Path, required=True)
     parser.add_argument("--temperature-sensor-zap", type=Path, required=True)
+    parser.add_argument("--occupancy-zap", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--bridge-matter", type=Path, required=True)
     parser.add_argument("--dimmable-light-matter", type=Path, required=True)
     parser.add_argument("--tunable-white-light-matter", type=Path, required=True)
     parser.add_argument("--thermostat-matter", type=Path, required=True)
     parser.add_argument("--temperature-sensor-matter", type=Path, required=True)
+    parser.add_argument("--occupancy-matter", type=Path, required=True)
     parser.add_argument("--output-matter", type=Path, required=True)
     args = parser.parse_args()
     generate_zap(
@@ -312,6 +360,7 @@ def main():
         args.thermostat_zap,
         args.temperature_sensor_zap,
         args.output,
+        args.occupancy_zap,
     )
     generate_matter(
         args.bridge_matter,
@@ -320,6 +369,7 @@ def main():
         args.thermostat_matter,
         args.temperature_sensor_matter,
         args.output_matter,
+        args.occupancy_matter,
     )
 
 

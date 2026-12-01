@@ -15,6 +15,7 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             tunable_white_path = temp_path / "tunable_white.zap"
             thermostat_path = temp_path / "thermostat.zap"
             temperature_sensor_path = temp_path / "temperature_sensor.zap"
+            occupancy_path = temp_path / "occupancy.zap"
             output_path = temp_path / "generated" / "bridge.zap"
             bridge_path.write_text(
                 '{"endpointTypes": ['
@@ -63,6 +64,13 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 '"side": "server"}]}]}',
                 encoding="utf-8",
             )
+            occupancy_path.write_text(
+                '{"endpointTypes": ['
+                '{"id": 1, "deviceTypeName": "MA-occupancysensor", '
+                '"clusters": [{"name": "Occupancy Sensing", '
+                '"side": "server", "enabled": 1}]}]}',
+                encoding="utf-8",
+            )
 
             generate_zap(
                 bridge_path,
@@ -71,6 +79,7 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 thermostat_path,
                 temperature_sensor_path,
                 output_path,
+                occupancy_path,
             )
 
             result = json.loads(output_path.read_text(encoding="utf-8"))
@@ -101,6 +110,10 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                     "name"
                 ],
                 "On",
+            )
+            self.assertEqual(
+                result["endpointTypes"][4]["clusters"][3]["name"],
+                "Occupancy Sensing",
             )
             placeholder_clusters = result["endpointTypes"][
                 placeholder["endpointTypeIndex"]
@@ -139,6 +152,7 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             tunable_white_path = temp_path / "tunable_white.matter"
             thermostat_path = temp_path / "thermostat.matter"
             temperature_sensor_path = temp_path / "temperature_sensor.matter"
+            occupancy_path = temp_path / "occupancy.matter"
             output_path = temp_path / "generated" / "bridge.matter"
             bridge_path.write_text(
                 "cluster OnOff = 6 {\n  command On(): DefaultSuccess = 1;\n}\n"
@@ -190,6 +204,15 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
+            occupancy_path.write_text(
+                "cluster OccupancySensing = 1030 {\n"
+                "  readonly attribute bitmap8 occupancy = 0;\n"
+                "}\n"
+                "server cluster OccupancySensing {\n"
+                "  callback attribute occupancy;\n"
+                "}\n",
+                encoding="utf-8",
+            )
 
             generate_matter(
                 bridge_path,
@@ -198,6 +221,7 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 thermostat_path,
                 temperature_sensor_path,
                 output_path,
+                occupancy_path,
             )
 
             result = output_path.read_text(encoding="utf-8")
@@ -209,6 +233,8 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             self.assertIn("server cluster ColorControl", result)
             self.assertIn("cluster Thermostat = 513", result)
             self.assertIn("server cluster Thermostat", result)
+            self.assertIn("cluster OccupancySensing = 1030", result)
+            self.assertIn("server cluster OccupancySensing", result)
             self.assertIn(
                 "server cluster TemperatureMeasurement",
                 result,
@@ -216,6 +242,7 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             self.assertEqual(result.count("server cluster LevelControl"), 1)
             self.assertEqual(result.count("server cluster ColorControl"), 1)
             self.assertEqual(result.count("server cluster Thermostat"), 1)
+            self.assertEqual(result.count("server cluster OccupancySensing"), 1)
             self.assertEqual(
                 result.count("server cluster TemperatureMeasurement"), 1
             )

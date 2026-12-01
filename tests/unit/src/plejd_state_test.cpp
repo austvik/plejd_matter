@@ -53,12 +53,16 @@ ColorCall colors[kMaxCalls];
 int color_count;
 SceneCall scenes[kMaxCalls];
 int scene_count;
+int motion_count;
+int motion_clear_count;
 Plejd::State decoder;
 const Plejd::State emptyDecoder{};
 
 void reset_all()
 {
-	output_count = thermostat_count = color_count = scene_count = 0;
+	output_count = thermostat_count = color_count = scene_count =
+		motion_count = 0;
+	motion_clear_count = 0;
 	decoder = emptyDecoder;
 }
 
@@ -130,6 +134,15 @@ void plejd_matter_update_scene(uint8_t scene_index, bool active)
 {
 	if (scene_count < kMaxCalls) {
 		scenes[scene_count++] = { scene_index, active };
+	}
+}
+
+void plejd_matter_update_motion(uint8_t address, bool occupied)
+{
+	if ((address == 46 || address == 67) && occupied) {
+		++motion_count;
+	} else if (address == 67) {
+		++motion_clear_count;
 	}
 }
 
@@ -533,6 +546,37 @@ ZTEST(plejd_state, test_button_event_without_button_is_rejected)
 }
 
 /* LastData: output state */
+
+ZTEST(plejd_state, test_motion_source_minipackage_reports_mapped_input)
+{
+	uint8_t motion[] = { 0x03, 0x03 };
+
+	lastdata(46, Plejd::Protocol::Command::kOutputSet, motion,
+		 sizeof(motion));
+	zassert_equal(motion_count, 1);
+
+	uint8_t manual[] = { 0x03, 0x01 };
+	lastdata(46, Plejd::Protocol::Command::kOutputSet, manual,
+		 sizeof(manual));
+	zassert_equal(motion_count, 1);
+
+	lastdata(200, Plejd::Protocol::Command::kOutputSet, motion,
+		 sizeof(motion));
+	zassert_equal(motion_count, 1);
+}
+
+ZTEST(plejd_state, test_motion_is_inferred_from_attached_output_state)
+{
+	uint8_t on[] = { 1 };
+	uint8_t off[] = { 0 };
+
+	lastdata(67, Plejd::Protocol::Command::kGroupOutputState, on,
+		 sizeof(on));
+	zassert_equal(motion_count, 1);
+	lastdata(67, Plejd::Protocol::Command::kGroupOutputState, off,
+		 sizeof(off));
+	zassert_equal(motion_clear_count, 1);
+}
 
 ZTEST(plejd_state, test_output_state_with_level)
 {

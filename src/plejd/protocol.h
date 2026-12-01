@@ -26,6 +26,7 @@ enum class Command : uint16_t {
 inline constexpr uint8_t kMinipkgWhitebalance = 0x01;
 inline constexpr uint8_t kMinipkgSource = 0x03;
 inline constexpr uint8_t kMinipkgSourceManual = 0x01;
+inline constexpr uint8_t kMinipkgSourceMotion = 0x03;
 inline constexpr uint8_t kCmdTypeRead = 0x02;
 inline constexpr uint8_t kCmdTypeWrite = 0x00;
 inline constexpr uint32_t kDoubleClickWindowMs = 500;

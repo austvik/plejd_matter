@@ -36,6 +36,17 @@ struct SceneButton {
 	uint8_t scene_index;
 };
 
+struct Motion {
+	uint8_t address;
+	uint8_t input;
+	const char *name;
+	const char *room;
+	uint8_t infer_from_output;
+	uint16_t endpoint_id;
+
+	bool Validate(uint16_t last_endpoint_id, bool address_in_use) const;
+};
+
 size_t DeviceCount();
 const Device *DeviceAt(size_t index);
 const Device *FindDevice(uint8_t address);
@@ -43,4 +54,7 @@ size_t SceneCount();
 const Scene *SceneAt(size_t index);
 const Scene *FindScene(uint8_t scene_index);
 const SceneButton *FindSceneButton(uint8_t address, uint8_t button);
+size_t MotionCount();
+const Motion *MotionAt(size_t index);
+const Motion *FindMotion(uint8_t address);
 } // namespace Plejd::DeviceMap

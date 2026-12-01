@@ -20,5 +20,6 @@ void plejd_matter_update_thermostat(uint8_t address,
 				    uint8_t mode, bool heating_known,
 				    bool heating);
 void plejd_matter_update_scene(uint8_t scene_index, bool active);
+void plejd_matter_update_motion(uint8_t address, bool occupied);
 void plejd_matter_set_reachable(bool reachable);
 void plejd_matter_heartbeat(Plejd::Watchdog &watchdog);
