@@ -29,6 +29,7 @@ target_sources(app PRIVATE
 	src/matter_fakes.cpp
 	src/plejd_light_device_test.cpp
 	src/plejd_scene_device_test.cpp
+	src/plejd_motion_device_test.cpp
 	src/plejd_thermostat_device_test.cpp
 	src/plejd_thermostat_setpoint_test.cpp
 	src/plejd_provider_test.cpp

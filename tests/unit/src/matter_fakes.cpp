@@ -49,12 +49,14 @@ EmberAfEndpointType bridgedDimmableLightEndpoint;
 EmberAfEndpointType bridgedTunableWhiteLightEndpoint;
 EmberAfEndpointType bridgedSceneEndpoint;
 EmberAfEndpointType bridgedThermostatEndpoint;
+EmberAfEndpointType bridgedOccupancyEndpoint;
 
 const size_t kLightDataVersionSize = 4;
 const size_t kDimmableLightDataVersionSize = 5;
 const size_t kTunableWhiteLightDataVersionSize = 6;
 const size_t kThermostatDataVersionSize = 7;
 const size_t kSceneDataVersionSize = 8;
+const size_t kOccupancyDataVersionSize = 9;
 
 } // namespace PlejdMatter
 

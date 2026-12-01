@@ -27,6 +27,13 @@ bool Plejd::DeviceMap::Scene::Validate(uint16_t last_endpoint_id, bool index_in_
 	       endpoint_id > last_endpoint_id && !index_in_use;
 }
 
+bool Plejd::DeviceMap::Motion::Validate(uint16_t last_endpoint_id,
+					bool address_in_use) const
+{
+	return address != 0U && name != nullptr && name[0] != '\0' &&
+	       endpoint_id > last_endpoint_id && !address_in_use;
+}
+
 size_t Plejd::DeviceMap::DeviceCount()
 {
 	return Generated::kDevices.size();
@@ -86,5 +93,25 @@ Plejd::DeviceMap::FindSceneButton(uint8_t address, uint8_t button)
 		}
 	}
 
+	return nullptr;
+}
+
+size_t Plejd::DeviceMap::MotionCount()
+{
+	return Generated::kMotions.size();
+}
+
+const Plejd::DeviceMap::Motion *Plejd::DeviceMap::MotionAt(size_t index)
+{
+	return index < MotionCount() ? &Generated::kMotions[index] : nullptr;
+}
+
+const Plejd::DeviceMap::Motion *Plejd::DeviceMap::FindMotion(uint8_t address)
+{
+	for (const auto &motion : Generated::kMotions) {
+		if (motion.address == address) {
+			return &motion;
+		}
+	}
 	return nullptr;
 }

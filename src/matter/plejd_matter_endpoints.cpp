@@ -102,6 +102,18 @@ DECLARE_DYNAMIC_ATTRIBUTE(TemperatureMeasurement::Attributes::MeasuredValue::Id,
 				  INT16U, 2, 0),
 	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
 
+DECLARE_DYNAMIC_ATTRIBUTE_LIST_BEGIN(occupancyAttrs)
+DECLARE_DYNAMIC_ATTRIBUTE(OccupancySensing::Attributes::Occupancy::Id, BITMAP8,
+			  1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(
+		OccupancySensing::Attributes::OccupancySensorType::Id, ENUM8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(
+		OccupancySensing::Attributes::OccupancySensorTypeBitmap::Id,
+		BITMAP8, 1, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE(OccupancySensing::Attributes::FeatureMap::Id,
+				  BITMAP32, 4, 0),
+	DECLARE_DYNAMIC_ATTRIBUTE_LIST_END();
+
 constexpr chip::CommandId onOffIncomingCommands[] = {
 	OnOff::Commands::Off::Id,
 	OnOff::Commands::On::Id,
@@ -225,6 +237,16 @@ DECLARE_DYNAMIC_CLUSTER(Thermostat::Id, thermostatAttrs,
 				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
 	DECLARE_DYNAMIC_CLUSTER_LIST_END;
 
+DECLARE_DYNAMIC_CLUSTER_LIST_BEGIN(bridgedOccupancyClusters)
+DECLARE_DYNAMIC_CLUSTER(OccupancySensing::Id, occupancyAttrs,
+			ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(Descriptor::Id, descriptorAttrs,
+				ZAP_CLUSTER_MASK(SERVER), nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER(BridgedDeviceBasicInformation::Id,
+				bridgedDeviceBasicAttrs, ZAP_CLUSTER_MASK(SERVER),
+				nullptr, nullptr),
+	DECLARE_DYNAMIC_CLUSTER_LIST_END;
+
 } // namespace
 
 DECLARE_DYNAMIC_ENDPOINT(bridgedLightEndpoint, bridgedLightClusters);
@@ -233,6 +255,7 @@ DECLARE_DYNAMIC_ENDPOINT(bridgedTunableWhiteLightEndpoint,
 			 bridgedTunableWhiteLightClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedSceneEndpoint, bridgedSceneClusters);
 DECLARE_DYNAMIC_ENDPOINT(bridgedThermostatEndpoint, bridgedThermostatClusters);
+DECLARE_DYNAMIC_ENDPOINT(bridgedOccupancyEndpoint, bridgedOccupancyClusters);
 
 const size_t kLightDataVersionSize = MATTER_ARRAY_SIZE(bridgedLightClusters);
 const size_t kDimmableLightDataVersionSize =
@@ -242,5 +265,7 @@ const size_t kTunableWhiteLightDataVersionSize =
 const size_t kThermostatDataVersionSize =
 	MATTER_ARRAY_SIZE(bridgedThermostatClusters);
 const size_t kSceneDataVersionSize = MATTER_ARRAY_SIZE(bridgedSceneClusters);
+const size_t kOccupancyDataVersionSize =
+	MATTER_ARRAY_SIZE(bridgedOccupancyClusters);
 
 } // namespace PlejdMatter

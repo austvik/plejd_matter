@@ -22,4 +22,9 @@ inline constexpr std::array<SceneButton, 2> kSceneButtons = {{
 	{ 55, 0, 3 },
 }};
 
+inline constexpr std::array<Motion, 2> kMotions = {{
+	{ 46, 0, "Hallway motion", "Hallway", 0, 43 },
+	{ 67, 1, "Closet motion", "Bedroom", 1, 44 },
+}};
+
 } // namespace Plejd::DeviceMap::Generated

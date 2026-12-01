@@ -174,6 +174,7 @@ void plejd_matter_update_thermostat(uint8_t, int16_t, bool, int16_t, uint8_t,
                                     bool, bool) {
   ++updateCount;
 }
+void plejd_matter_update_motion(uint8_t, bool) { ++updateCount; }
 void plejd_matter_update_scene(uint8_t, bool) { ++updateCount; }
 
 const std::array<uint8_t, 16> Plejd::Config::kCryptoKey = {

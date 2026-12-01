@@ -51,6 +51,7 @@ void Plejd::State::ReportOutputState(uint8_t address, bool on, bool dim_availabl
 	if (device != nullptr && device->thermostat != 0U) {
 		return;
 	}
+	const auto *motion = Plejd::DeviceMap::FindMotion(address);
 	bool level_changed = dim_available &&
 		(!mLightlevelDimKnown[address] ||
 		 plejd_dim_to_matter_level(mLightlevelStateDim[address]) !=
@@ -69,6 +70,9 @@ void Plejd::State::ReportOutputState(uint8_t address, bool on, bool dim_availabl
 				   plejd_dim_to_matter_level(dim),
 				   dim_available && device != nullptr &&
 					   device->dimmable != 0U);
+	if (motion != nullptr && motion->infer_from_output != 0U && changed) {
+		plejd_matter_update_motion(address, on);
+	}
 	log_plejd_state(address, on, mLightlevelDimKnown[address],
 			mLightlevelStateDim[address], source,
 			known ? "changed" : "initial");
@@ -167,8 +171,9 @@ bool Plejd::State::ButtonWasDoubleClicked(uint8_t address, uint8_t button)
 	return false;
 }
 
-static bool extract_white_balance(const uint8_t *decoded, size_t length,
-				  uint16_t *kelvin)
+static bool find_minipackage(const uint8_t *decoded, size_t length,
+			     uint8_t wanted_type, const uint8_t **payload,
+			     size_t *payload_length_out)
 {
 	size_t offset = 5U;
 
@@ -188,16 +193,41 @@ static bool extract_white_balance(const uint8_t *decoded, size_t length,
 			LOG_WRN("Truncated Plejd LastData mini-package payload");
 			return false;
 		}
-		if (type == Plejd::Protocol::kMinipkgWhitebalance &&
-		    payload_length == sizeof(*kelvin)) {
-			*kelvin = (static_cast<uint16_t>(decoded[offset]) << 8) |
-				  decoded[offset + 1U];
+		if (type == wanted_type) {
+			*payload = decoded + offset;
+			*payload_length_out = payload_length;
 			return true;
 		}
 		offset += payload_length;
 	}
 
 	return false;
+}
+
+static bool extract_white_balance(const uint8_t *decoded, size_t length,
+				  uint16_t *kelvin)
+{
+	const uint8_t *payload;
+	size_t payload_length;
+	if (!find_minipackage(decoded, length,
+			      Plejd::Protocol::kMinipkgWhitebalance,
+			      &payload, &payload_length) ||
+	    payload_length != sizeof(*kelvin)) {
+		return false;
+	}
+	*kelvin = (static_cast<uint16_t>(payload[0]) << 8) | payload[1];
+	return true;
+}
+
+static bool extract_motion(const uint8_t *decoded, size_t length)
+{
+	const uint8_t *payload;
+	size_t payload_length;
+	return find_minipackage(decoded, length,
+				Plejd::Protocol::kMinipkgSource,
+				&payload, &payload_length) &&
+	       payload_length != 0U &&
+	       payload[0] == Plejd::Protocol::kMinipkgSourceMotion;
 }
 
 static void report_color_temperature(uint8_t address, uint16_t kelvin)
@@ -328,6 +358,17 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		return 0;
 	}
 	if (command == Plejd::Protocol::Command::kOutputSet) {
+		if (decoded[0] != 0U && extract_motion(decoded, length)) {
+			const auto *motion =
+				Plejd::DeviceMap::FindMotion(decoded[0]);
+			if (motion != nullptr) {
+				plejd_matter_update_motion(decoded[0], true);
+				LOG_INF("Plejd motion detected room=\"%s\" device=\"%s\" "
+					"address=%u input=%u",
+					motion->room, motion->name,
+					motion->address, motion->input);
+			}
+		}
 		uint16_t kelvin;
 
 		if (extract_white_balance(decoded, length, &kelvin)) {

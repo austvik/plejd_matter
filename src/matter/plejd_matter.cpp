@@ -28,6 +28,7 @@
 #include "matter_bridged_device.h"
 #include "plejd_light_device.h"
 #include "plejd_matter_endpoints.h"
+#include "plejd_motion_device.h"
 #include "plejd_scene_device.h"
 #include "plejd_thermostat_device.h"
 
@@ -54,26 +55,31 @@ constexpr size_t kAddressCount = 256;
 constexpr size_t kSceneIndexCount = 256;
 
 void ScenePulseResetHandler(struct k_work *work);
+void MotionClearHandler(struct k_work *work);
 
 PlejdOnOffProvider *sProviders[kAddressCount]{};
 PlejdThermostatProvider *sThermostatProviders[kAddressCount]{};
 PlejdSceneProvider *sSceneProviders[kSceneIndexCount]{};
-UpdateRouter sUpdateRouter(sProviders, sThermostatProviders, sSceneProviders);
+PlejdMotionProvider *sMotionProviders[kAddressCount]{};
+UpdateRouter sUpdateRouter(sProviders, sThermostatProviders, sSceneProviders,
+			   sMotionProviders);
 PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
 PlejdThermostatCommandHandler *sThermostatCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
 using MatterStartup = Startup<Plejd::Monitor, Plejd::Discovery>;
 MatterStartup *sStartup;
 
-constexpr bool CountsFit(size_t deviceCount, size_t sceneCount, size_t maxEndpoints)
+constexpr bool CountsFit(size_t deviceCount, size_t sceneCount,
+			 size_t motionCount, size_t maxEndpoints)
 {
 	return deviceCount != 0U && deviceCount <= maxEndpoints &&
-	       sceneCount <= maxEndpoints - deviceCount;
+	       sceneCount <= maxEndpoints - deviceCount &&
+	       motionCount <= maxEndpoints - deviceCount - sceneCount;
 }
 
-static_assert(CountsFit(1, 0, 10) && CountsFit(6, 4, 10));
-static_assert(!CountsFit(0, 0, 10) && !CountsFit(11, 0, 10));
-static_assert(!CountsFit(6, 5, 10) && !CountsFit(10, 1, 10));
+static_assert(CountsFit(1, 0, 0, 10) && CountsFit(5, 3, 2, 10));
+static_assert(!CountsFit(0, 0, 0, 10) && !CountsFit(11, 0, 0, 10));
+static_assert(!CountsFit(5, 3, 3, 10) && !CountsFit(10, 0, 1, 10));
 
 void ScenePulseResetHandler(struct k_work *work)
 {
@@ -83,14 +89,25 @@ void ScenePulseResetHandler(struct k_work *work)
 	}
 }
 
+void MotionClearHandler(struct k_work *work)
+{
+	auto *delayable = k_work_delayable_from_work(work);
+	if (!sUpdateRouter.HandleMotionClear(delayable)) {
+		LOG_ERR("Motion clear timer has no Matter provider");
+	}
+}
+
 CHIP_ERROR AddMappedDevices()
 {
 	const size_t deviceCount = Plejd::DeviceMap::DeviceCount();
 	const size_t sceneCount = Plejd::DeviceMap::SceneCount();
-	LOG_INF("Preparing %u Plejd outputs and %u scenes",
+	const size_t motionCount = Plejd::DeviceMap::MotionCount();
+	LOG_INF("Preparing %u Plejd outputs, %u scenes and %u motion sensors",
 		static_cast<unsigned int>(deviceCount),
-		static_cast<unsigned int>(sceneCount));
-	if (!CountsFit(deviceCount, sceneCount, Nrf::BridgeManager::kMaxBridgedDevices)) {
+		static_cast<unsigned int>(sceneCount),
+		static_cast<unsigned int>(motionCount));
+	if (!CountsFit(deviceCount, sceneCount, motionCount,
+		       Nrf::BridgeManager::kMaxBridgedDevices)) {
 		LOG_ERR("Mapped Plejd endpoint count exceeds the bridge limit");
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	}
@@ -260,6 +277,55 @@ CHIP_ERROR AddMappedDevices()
 			scene->endpoint_id, pairIndexes[0], nodeLabel, scene->index);
 	}
 
+	for (size_t i = 0; i < motionCount; ++i) {
+		const auto *motion = Plejd::DeviceMap::MotionAt(i);
+		if (motion == nullptr ||
+		    !motion->Validate(lastEndpointId,
+				      sMotionProviders[motion->address] != nullptr)) {
+			LOG_ERR("Invalid or duplicate Plejd motion mapping at index %u",
+				static_cast<unsigned int>(i));
+			return CHIP_ERROR_INVALID_ARGUMENT;
+		}
+
+		char uniqueId[Nrf::MatterBridgedDevice::kUniqueIDSize]{};
+		char nodeLabel[Nrf::MatterBridgedDevice::kNodeLabelSize]{};
+		std::snprintf(uniqueId, sizeof(uniqueId), "plejd-motion-%02X-%02X",
+			      motion->address, motion->input);
+		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", motion->name);
+
+		auto *motionDevice =
+			chip::Platform::New<PlejdMotionDevice>(uniqueId, nodeLabel);
+		auto *motionProvider =
+			chip::Platform::New<PlejdMotionProvider>(
+				motion->address, MotionClearHandler);
+		if (motionDevice == nullptr || motionProvider == nullptr ||
+		    !motionDevice->IsReady()) {
+			chip::Platform::Delete(motionDevice);
+			chip::Platform::Delete(motionProvider);
+			return CHIP_ERROR_NO_MEMORY;
+		}
+
+		Nrf::MatterBridgedDevice *devices[] = { motionDevice };
+		uint8_t pairIndexes[1]{ nextPairIndex };
+		uint16_t endpointIds[1]{ motion->endpoint_id };
+		CHIP_ERROR err = Nrf::BridgeManager::Instance().AddBridgedDevices(
+			devices, motionProvider, 1, pairIndexes, endpointIds);
+		if (err != CHIP_NO_ERROR) {
+			LOG_ERR("Could not add Matter motion endpoint for Plejd address %u: %"
+				CHIP_ERROR_FORMAT,
+				motion->address, err.Format());
+			return err;
+		}
+		++nextPairIndex;
+		lastEndpointId = motion->endpoint_id;
+		sMotionProviders[motion->address] = motionProvider;
+		motionProvider->SetReachable(false);
+		LOG_INF("Added Matter endpoint %u (index=%u) for %s: Plejd motion input "
+			"%u address %u",
+			motion->endpoint_id, pairIndexes[0], nodeLabel, motion->input,
+			motion->address);
+	}
+
 	return CHIP_NO_ERROR;
 }
 
@@ -358,6 +424,11 @@ void plejd_matter_update_thermostat(
 void plejd_matter_update_scene(uint8_t scene_index, bool active)
 {
 	(void)sUpdateRouter.ScheduleUpdate(SceneUpdate{ scene_index, active });
+}
+
+void plejd_matter_update_motion(uint8_t address, bool occupied)
+{
+	(void)sUpdateRouter.ScheduleUpdate(MotionUpdate{ address, occupied });
 }
 
 void plejd_matter_set_reachable(bool reachable)

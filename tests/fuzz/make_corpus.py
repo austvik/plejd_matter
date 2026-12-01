@@ -9,6 +9,7 @@ SEEDS = {
     "lastdata-white": bytes.fromhex("00 1d 01 00 04 20 11 0b b8"),
     "lastdata-scene": bytes.fromhex("00 00 01 00 00 21 03"),
     "lastdata-button": bytes.fromhex("00 00 01 00 00 16 1f 02 01"),
+    "lastdata-motion": bytes.fromhex("00 2e 01 00 04 20 03 03"),
     "lastdata-thermostat": bytes.fromhex("00 24 01 00 00 c8 01 23 45 80"),
     "lightlevel": bytes.fromhex("01 0b 01 00 00 00 fe ff 00 00 00"),
     "thermostat": bytes.fromhex("02 01 23 45 80"),

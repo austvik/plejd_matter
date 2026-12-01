@@ -127,6 +127,10 @@ set(PLEJD_TEMPERATURE_SENSOR_ZAP_FILE
 	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/temperature_sensor/src/default_zap/temperature_sensor.zap")
 set(PLEJD_TEMPERATURE_SENSOR_MATTER_FILE
 	"${ZEPHYR_NRF_MODULE_DIR}/samples/matter/temperature_sensor/src/default_zap/temperature_sensor.matter")
+set(PLEJD_OCCUPANCY_ZAP_FILE
+	"${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/examples/chef/devices/rootnode_occupancysensor_iHyVgifZuo.zap")
+set(PLEJD_OCCUPANCY_MATTER_FILE
+	"${ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR}/examples/chef/devices/rootnode_occupancysensor_iHyVgifZuo.matter")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PLEJD_ENV_FILE}"
@@ -142,7 +146,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 	"${PLEJD_THERMOSTAT_ZAP_FILE}"
 	"${PLEJD_THERMOSTAT_MATTER_FILE}"
 	"${PLEJD_TEMPERATURE_SENSOR_ZAP_FILE}"
-	"${PLEJD_TEMPERATURE_SENSOR_MATTER_FILE}")
+	"${PLEJD_TEMPERATURE_SENSOR_MATTER_FILE}"
+	"${PLEJD_OCCUPANCY_ZAP_FILE}"
+	"${PLEJD_OCCUPANCY_MATTER_FILE}")
 
 file(MAKE_DIRECTORY "${PLEJD_GENERATED_DIR}")
 execute_process(
@@ -153,12 +159,14 @@ execute_process(
 		--tunable-white-light-zap "${PLEJD_TUNABLE_WHITE_LIGHT_ZAP_FILE}"
 		--thermostat-zap "${PLEJD_THERMOSTAT_ZAP_FILE}"
 		--temperature-sensor-zap "${PLEJD_TEMPERATURE_SENSOR_ZAP_FILE}"
+		--occupancy-zap "${PLEJD_OCCUPANCY_ZAP_FILE}"
 		--output "${PLEJD_ZAP_FILE}"
 		--bridge-matter "${PLEJD_BRIDGE_MATTER_FILE}"
 		--dimmable-light-matter "${PLEJD_DIMMABLE_LIGHT_MATTER_FILE}"
 		--tunable-white-light-matter "${PLEJD_TUNABLE_WHITE_LIGHT_MATTER_FILE}"
 		--thermostat-matter "${PLEJD_THERMOSTAT_MATTER_FILE}"
 		--temperature-sensor-matter "${PLEJD_TEMPERATURE_SENSOR_MATTER_FILE}"
+		--occupancy-matter "${PLEJD_OCCUPANCY_MATTER_FILE}"
 		--output-matter "${PLEJD_GENERATED_DIR}/bridge.matter"
 	RESULT_VARIABLE PLEJD_ZAP_RESULT
 	ERROR_VARIABLE PLEJD_ZAP_ERROR

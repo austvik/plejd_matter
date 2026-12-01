@@ -24,6 +24,7 @@ than assuming success from logs.
 | Color temperature | Change between two supported white temperatures; confirm the light changes and Apple Home retains the selection. | Change color temperature; confirm Apple Home reflects it. |
 | Thermostat mode | Switch off and heat; confirm the thermostat or Plejd app reflects each mode. | Switch off and heat; confirm Apple Home reflects each mode. |
 | Thermostat setpoint | Set a safe, supported temperature; confirm it on the thermostat or Plejd app. | Set a different safe temperature; confirm Apple Home reflects it. |
+| Motion occupancy | Trigger each mapped CCL-01/WMS-01 input; confirm its Apple Home accessory becomes occupied. | Same as the left-hand check; then wait without another trigger and confirm it clears after about 75 seconds. |
 | Scene | Activate the scene from its bridged Apple Home accessory; confirm its expected effects. | Activate it in Plejd; confirm its expected effects and look for the brief scene accessory update in Apple Home. |
 
 Scene accessories are presented as lights and represent triggers, not durable

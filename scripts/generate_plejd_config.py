@@ -289,6 +289,60 @@ def scene_button_map(data):
         for (address, button), scene_index in sorted(mapped.items())
     ]
 
+def motion_map(data, endpoint_base=3):
+    sensors = data.get("motionSensors", [])
+    input_addresses = data.get("inputAddress", {})
+    devices = {
+        device.get("deviceId"): device
+        for device in data.get("devices", [])
+        if isinstance(device, dict) and device.get("deviceId")
+    }
+    rooms = {
+        room.get("roomId"): room.get("title", "Unassigned")
+        for room in data.get("rooms", [])
+    }
+    if not isinstance(sensors, list) or not isinstance(input_addresses, dict):
+        raise ValueError("Plejd diagnostics contain invalid motion mappings")
+
+    mapped = []
+    seen_addresses = set()
+    for sensor in sensors:
+        if not isinstance(sensor, dict) or not sensor.get("active", False):
+            continue
+        device_id = sensor.get("deviceId")
+        device = devices.get(device_id)
+        if device is None:
+            raise ValueError("Plejd motion sensor is missing device metadata")
+        try:
+            input_number = parse_int(sensor.get("input"))
+            address_map = input_addresses[device_id]
+            if not isinstance(address_map, dict):
+                raise TypeError("input address mapping must be an object")
+            address = parse_int(address_map[str(input_number)])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(
+                "Plejd diagnostics contain an invalid motion input mapping"
+            ) from error
+        if address == 0 or not 0 <= address <= 0xFF or not 0 <= input_number <= 0xFF:
+            raise ValueError("Plejd motion sensor address or input is out of range")
+        if address in seen_addresses:
+            raise ValueError("Plejd motion sensor addresses must be unique")
+        seen_addresses.add(address)
+        room = rooms.get(device.get("roomId"), "Unassigned")
+        name = device.get("title") or room
+        name = f"{name} motion"
+        infer_from_output = address in {
+            output_address for _, output_address in output_mappings(data, device_id)
+        }
+        mapped.append(
+            (address, input_number, name, room, infer_from_output)
+        )
+
+    return [
+        (*entry, endpoint_base + position)
+        for position, entry in enumerate(sorted(mapped))
+    ]
+
 
 def generate_config(env_path, diagnostics_path, config_header, config_source,
                     device_map_header):
@@ -304,6 +358,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
 
     mappings = device_map(data)
     scenes = scene_map(data, 3 + len(output_endpoint_ids(data)))
+    motions = motion_map(data, 3 + len(output_endpoint_ids(data)) + len(scenes))
     scene_buttons = scene_button_map(data)
     if not mappings:
         raise ValueError("Plejd diagnostics contain no output address mappings")
@@ -363,6 +418,15 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
             f"{min_mireds}, {max_mireds}, {1 if thermostat else 0}, "
             f"{min_heat_setpoint}, {max_heat_setpoint}, {endpoint_id} }},"
         )
+    map_lines.extend(["}};", ""])
+    map_lines.extend([
+        f"inline constexpr std::array<Motion, {len(motions)}> kMotions = {{{{",
+    ])
+    map_lines.extend(
+        f"\t{{ {address}, {input_number}, {c_string(name)}, "
+        f"{c_string(room)}, {1 if infer_from_output else 0}, {endpoint_id} }},"
+        for address, input_number, name, room, infer_from_output, endpoint_id in motions
+    )
     map_lines.extend(["}};", ""])
     map_lines.extend([
         f"inline constexpr std::array<Scene, {len(scenes)}> kScenes = {{{{",
