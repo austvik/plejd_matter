@@ -151,7 +151,7 @@ void Plejd::Discovery::OnDeviceFound(const bt_addr_le_t *addr, int8_t rssi,
 	Device *device;
 
 	bt_data_parse(ad, AdvertisementName, name);
-	if (strcmp(name, PLEJD_ADVERTISED_NAME) != 0) {
+	if (strcmp(name, Plejd::Protocol::kAdvertisedName) != 0) {
 		return;
 	}
 

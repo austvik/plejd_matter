@@ -319,7 +319,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
     map_lines = [
         "#pragma once",
         "",
-        f"#define PLEJD_DEVICE_MAP_COUNT {len(mappings)}",
+        f"inline constexpr size_t kPlejdDeviceMapCount = {len(mappings)};",
         "static const Plejd::DeviceMap::Device plejd_device_map[] = {",
     ]
     for (
@@ -343,7 +343,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         )
     map_lines.extend(["};", ""])
     map_lines.extend([
-        f"#define PLEJD_SCENE_MAP_COUNT {len(scenes)}",
+        f"inline constexpr size_t kPlejdSceneMapCount = {len(scenes)};",
         "static const Plejd::DeviceMap::Scene plejd_scene_map[] = {",
     ])
     if scenes:
@@ -355,7 +355,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         map_lines.append('\t{ 0, "", "", 3 },')
     map_lines.extend(["};", ""])
     map_lines.extend([
-        f"#define PLEJD_SCENE_BUTTON_MAP_COUNT {len(scene_buttons)}",
+        f"inline constexpr size_t kPlejdSceneButtonMapCount = {len(scene_buttons)};",
         "static const Plejd::DeviceMap::SceneButton "
         "plejd_scene_button_map[] = {",
     ])

@@ -11,7 +11,6 @@
 #include <lib/support/CHIPMem.h>
 
 #include "matter_bridged_device.h"
-#include "plejd_bridge.h"
 #include "plejd_matter_endpoints.h"
 
 namespace PlejdMatter {

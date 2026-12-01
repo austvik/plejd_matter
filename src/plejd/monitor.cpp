@@ -12,6 +12,7 @@
 #include "discovery.h"
 #include "matter/matter_bridge.h"
 #include "monitor.h"
+#include "../monitor.h"
 #include "plejd.h"
 #include "uuids.h"
 #include "color_temperature.h"
@@ -20,223 +21,49 @@
 
 LOG_MODULE_REGISTER(plejd_monitor, LOG_LEVEL_INF);
 
-#define PLEJD_CONTROL_ADDRESS_COUNT 256
-
-struct plejd_control_request {
-	uint8_t address;
-	uint8_t level;
-	uint8_t scene_index;
-	uint16_t color_temperature_mireds;
-	bool on;
-	bool set_scene;
-	bool set_level;
-	bool set_color_temperature;
-	bool set_thermostat_setpoint;
-	bool set_thermostat_mode;
-	int16_t thermostat_setpoint_deci;
-	uint8_t thermostat_mode;
-};
-
-struct plejd_pending_control {
-	uint8_t level;
-	uint16_t color_temperature_mireds;
-	bool on;
-	bool set_level;
-	bool set_color_temperature;
-	bool set_thermostat_setpoint;
-	bool set_thermostat_mode;
-	int16_t thermostat_setpoint_deci;
-	uint8_t thermostat_mode;
-	bool valid;
-};
-
-namespace {
-
-class Monitor {
-public:
-	Monitor(Plejd::Crypto &crypto, Plejd::Auth &auth) : mCrypto(crypto), mAuth(auth) {}
-	static Monitor &Get() { return *instance; }
-	static int Configure(Plejd::Crypto &crypto, Plejd::Auth &auth)
-	{
-		if (instance != nullptr) {
-			return -EALREADY;
-		}
-		static Monitor monitor(crypto, auth);
-		instance = &monitor;
-		return 0;
-	}
-	int WriteOutput(uint8_t address, bool on, bool set_level,
-				       uint8_t level);
-	int WriteColorTemperature(uint8_t address, uint16_t mireds);
-	int WriteThermostatSetpoint(uint8_t address, int16_t setpoint_centi);
-	int WriteThermostatMode(uint8_t address, uint8_t mode);
-	int ActivateScene(uint8_t scene_index);
-	void Connected(struct bt_conn *conn, const Plejd::GattHandles *handles);
-	void Disconnected(struct bt_conn *conn, uint8_t reason);
-	int Init();
-
-private:
-	friend struct MonitorTestAccess;
-	bool take_pending_control_request(struct plejd_control_request *request);
-	bool take_pending_scene_request(struct plejd_control_request *request);
-	void clear_pending_control_requests();
-	void disconnect_current();
-	uint8_t lightlevel_notified(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
-				    const void *data, uint16_t length);
-	uint8_t lastdata_notified(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
-				  const void *data, uint16_t length);
-	void write_complete(struct bt_conn *conn, uint8_t err,
-			    struct bt_gatt_write_params *params);
-	int start_lightlevel_poll();
-	void poll_lightlevels(struct k_work *work);
-	void button_poll_complete(struct bt_conn *conn, uint8_t err,
-				  struct bt_gatt_write_params *params);
-	int start_button_poll();
-	void temperature_read_write_complete(struct bt_conn *conn, uint8_t err,
-					     struct bt_gatt_write_params *params);
-	void start_next_temperature_read();
-	void control_write_complete(struct bt_conn *conn, uint8_t err,
-				    struct bt_gatt_write_params *params);
-	void process_control_write(struct k_work *work);
-	void subscribe_lightlevel(uint16_t ccc_handle);
-	void lastdata_subscribed(struct bt_conn *conn, uint8_t err,
-				 struct bt_gatt_subscribe_params *params);
-	void subscribe_lastdata(uint16_t ccc_handle);
-	uint8_t ccc_discovered(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-			       struct bt_gatt_discover_params *params);
-	void start_lightlevel_subscription();
-	void start_lastdata_subscription();
-	void lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
-				   struct bt_gatt_subscribe_params *params);
-	void authentication_complete(struct bt_conn *conn, int status);
-
-	static uint8_t lightlevel_notified_cb(struct bt_conn *conn,
-		struct bt_gatt_subscribe_params *params, const void *data, uint16_t length)
-	{ return Get().lightlevel_notified(conn, params, data, length); }
-	static uint8_t lastdata_notified_cb(struct bt_conn *conn,
-		struct bt_gatt_subscribe_params *params, const void *data, uint16_t length)
-	{ return Get().lastdata_notified(conn, params, data, length); }
-	static void write_complete_cb(struct bt_conn *conn, uint8_t err,
-				      struct bt_gatt_write_params *params)
-	{ Get().write_complete(conn, err, params); }
-	static void poll_lightlevels_cb(struct k_work *work)
-	{ Get().poll_lightlevels(work); }
-	static void button_poll_complete_cb(struct bt_conn *conn, uint8_t err,
-					    struct bt_gatt_write_params *params)
-	{ Get().button_poll_complete(conn, err, params); }
-	static void temperature_read_write_complete_cb(struct bt_conn *conn, uint8_t err,
-						      struct bt_gatt_write_params *params)
-	{ Get().temperature_read_write_complete(conn, err, params); }
-	static void control_write_complete_cb(struct bt_conn *conn, uint8_t err,
-					      struct bt_gatt_write_params *params)
-	{ Get().control_write_complete(conn, err, params); }
-	static void process_control_write_cb(struct k_work *work)
-	{ Get().process_control_write(work); }
-	static void lastdata_subscribed_cb(struct bt_conn *conn, uint8_t err,
-					   struct bt_gatt_subscribe_params *params)
-	{ Get().lastdata_subscribed(conn, err, params); }
-	static uint8_t ccc_discovered_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-					 struct bt_gatt_discover_params *params)
-	{ return Get().ccc_discovered(conn, attr, params); }
-	static void lightlevel_subscribed_cb(struct bt_conn *conn, uint8_t err,
-					     struct bt_gatt_subscribe_params *params)
-	{ Get().lightlevel_subscribed(conn, err, params); }
-	static void authentication_complete_cb(struct bt_conn *conn, int status)
-	{ Get().authentication_complete(conn, status); }
-
-	static Monitor *instance;
-	Plejd::Crypto &mCrypto;
-	Plejd::Auth &mAuth;
-	struct bt_conn *plejd_conn{};
-	Plejd::GattHandles gatt_handles{};
-	bool monitor_active{};
-	struct k_work_delayable lightlevel_poll_work{};
-	bool lastdata_subscription_started{};
-	bool discovering_lastdata_ccc{};
-	bool button_poll_pending{};
-	bool button_poll_again{};
-	struct bt_gatt_discover_params discover_params{};
-	struct bt_gatt_write_params write_params{};
-	struct bt_gatt_write_params button_write_params{};
-	struct bt_gatt_write_params control_write_params{};
-	struct bt_gatt_write_params temperature_read_write_params{};
-	struct bt_gatt_subscribe_params lightlevel_subscribe_params{};
-	struct bt_gatt_subscribe_params lastdata_subscribe_params{};
-	uint8_t lightlevel_poll_value = 0x01;
-	static constexpr uint8_t button_poll_payload[] = {
-		0x00, 0x01, 0x10, 0x00, PLEJD_CMD_EVENT_PREPARE,
-	};
-	uint8_t encrypted_button_poll_payload[sizeof(button_poll_payload)]{};
-	struct plejd_control_request active_control_request{};
-	uint8_t control_write_payload[10]{};
-	uint8_t encrypted_control_write_payload[sizeof(control_write_payload)]{};
-	bool control_write_pending{};
-	uint8_t temperature_read_payload[5]{};
-	uint8_t encrypted_temperature_read_payload[sizeof(temperature_read_payload)]{};
-	size_t temperature_read_next_index{};
-	struct k_work control_write_work{};
-	struct plejd_pending_control pending_control_requests[PLEJD_CONTROL_ADDRESS_COUNT]{};
-	bool pending_scene_requests[PLEJD_CONTROL_ADDRESS_COUNT]{};
-	struct k_mutex pending_control_mutex{};
-	uint8_t next_control_address{};
-	uint8_t next_scene_index{};
-	Plejd::State state;
-};
-
-Monitor *Monitor::instance;
-
-} // namespace
+Plejd::Monitor *Plejd::Monitor::instance;
 
 int plejd_monitor_write_output(uint8_t address, bool on, bool set_level, uint8_t level)
 {
-	return Monitor::Get().WriteOutput(address, on, set_level, level);
+	return Plejd::Monitor::Get().WriteOutput(address, on, set_level, level);
 }
 
 int plejd_monitor_write_color_temperature(uint8_t address, uint16_t mireds)
 {
-	return Monitor::Get().WriteColorTemperature(address, mireds);
+	return Plejd::Monitor::Get().WriteColorTemperature(address, mireds);
 }
 
 int plejd_monitor_write_thermostat_setpoint(uint8_t address, int16_t setpoint_centi)
 {
-	return Monitor::Get().WriteThermostatSetpoint(address, setpoint_centi);
+	return Plejd::Monitor::Get().WriteThermostatSetpoint(address, setpoint_centi);
 }
 
 int plejd_monitor_write_thermostat_mode(uint8_t address, uint8_t mode)
 {
-	return Monitor::Get().WriteThermostatMode(address, mode);
+	return Plejd::Monitor::Get().WriteThermostatMode(address, mode);
 }
 
 int plejd_monitor_activate_scene(uint8_t scene_index)
 {
-	return Monitor::Get().ActivateScene(scene_index);
+	return Plejd::Monitor::Get().ActivateScene(scene_index);
 }
 
 void plejd_monitor_connected(struct bt_conn *conn, const Plejd::GattHandles *handles)
 {
-	Monitor::Get().Connected(conn, handles);
+	Plejd::Monitor::Get().Connected(conn, handles);
 }
 
 void plejd_monitor_disconnected(struct bt_conn *conn, uint8_t reason)
 {
-	Monitor::Get().Disconnected(conn, reason);
+	Plejd::Monitor::Get().Disconnected(conn, reason);
 }
 
-int plejd_monitor_init(Plejd::Crypto &crypto, Plejd::Auth &auth)
-{
-	int err = Monitor::Configure(crypto, auth);
-	if (err) {
-		return err;
-	}
-	return Monitor::Get().Init();
-}
-
-bool Monitor::take_pending_control_request(struct plejd_control_request *request)
+bool Plejd::Monitor::take_pending_control_request(struct plejd_control_request *request)
 {
 	bool found = false;
 
 	k_mutex_lock(&pending_control_mutex, K_FOREVER);
-	for (uint16_t offset = 0; offset < PLEJD_CONTROL_ADDRESS_COUNT;
+	for (uint16_t offset = 0; offset < kControlAddressCount;
 	     offset++) {
 		uint8_t address = (uint8_t)(next_control_address + offset);
 		struct plejd_pending_control *pending =
@@ -287,12 +114,12 @@ bool Monitor::take_pending_control_request(struct plejd_control_request *request
 	return found;
 }
 
-bool Monitor::take_pending_scene_request(struct plejd_control_request *request)
+bool Plejd::Monitor::take_pending_scene_request(struct plejd_control_request *request)
 {
 	bool found = false;
 
 	k_mutex_lock(&pending_control_mutex, K_FOREVER);
-	for (uint16_t offset = 0; offset < PLEJD_CONTROL_ADDRESS_COUNT;
+	for (uint16_t offset = 0; offset < kControlAddressCount;
 	     offset++) {
 		uint8_t scene_index = (uint8_t)(next_scene_index + offset);
 		if (!pending_scene_requests[scene_index]) {
@@ -312,7 +139,7 @@ bool Monitor::take_pending_scene_request(struct plejd_control_request *request)
 	return found;
 }
 
-void Monitor::clear_pending_control_requests(void)
+void Plejd::Monitor::clear_pending_control_requests(void)
 {
 	k_mutex_lock(&pending_control_mutex, K_FOREVER);
 	for (auto &request : pending_control_requests) {
@@ -324,7 +151,7 @@ void Monitor::clear_pending_control_requests(void)
 	k_mutex_unlock(&pending_control_mutex);
 }
 
-void Monitor::disconnect_current(void)
+void Plejd::Monitor::disconnect_current(void)
 {
 	Plejd::Discovery::Instance().Disconnect(plejd_conn);
 }
@@ -334,7 +161,7 @@ static const Plejd::DeviceMap::Device *find_device_by_address(uint8_t address)
 	return Plejd::DeviceMap::FindDevice(address);
 }
 
-uint8_t Monitor::lightlevel_notified(struct bt_conn *conn,
+uint8_t Plejd::Monitor::lightlevel_notified(struct bt_conn *conn,
 				   struct bt_gatt_subscribe_params *params,
 				   const void *data, uint16_t length)
 {
@@ -350,11 +177,11 @@ uint8_t Monitor::lightlevel_notified(struct bt_conn *conn,
 	return BT_GATT_ITER_CONTINUE;
 }
 
-uint8_t Monitor::lastdata_notified(struct bt_conn *conn,
+uint8_t Plejd::Monitor::lastdata_notified(struct bt_conn *conn,
 				 struct bt_gatt_subscribe_params *params,
 				 const void *data, uint16_t length)
 {
-	uint8_t decoded[PLEJD_LASTDATA_MAX_LEN];
+	uint8_t decoded[Plejd::Protocol::kLastdataMaxLength];
 	bool button_event;
 
 	ARG_UNUSED(params);
@@ -382,7 +209,7 @@ uint8_t Monitor::lastdata_notified(struct bt_conn *conn,
 	return BT_GATT_ITER_CONTINUE;
 }
 
-void Monitor::write_complete(struct bt_conn *conn, uint8_t err,
+void Plejd::Monitor::write_complete(struct bt_conn *conn, uint8_t err,
 			   struct bt_gatt_write_params *params)
 {
 	ARG_UNUSED(conn);
@@ -401,7 +228,7 @@ void Monitor::write_complete(struct bt_conn *conn, uint8_t err,
 	}
 }
 
-int Monitor::start_lightlevel_poll(void)
+int Plejd::Monitor::start_lightlevel_poll(void)
 {
 	write_params = {
 		.func = write_complete_cb,
@@ -417,7 +244,7 @@ int Monitor::start_lightlevel_poll(void)
 	return err;
 }
 
-void Monitor::poll_lightlevels(struct k_work *work)
+void Plejd::Monitor::poll_lightlevels(struct k_work *work)
 {
 	ARG_UNUSED(work);
 
@@ -431,10 +258,10 @@ void Monitor::poll_lightlevels(struct k_work *work)
 	}
 
 	k_work_schedule(&lightlevel_poll_work,
-			K_MSEC(PLEJD_STATE_POLL_INTERVAL_MS));
+			K_MSEC(Plejd::Protocol::kStatePollIntervalMs));
 }
 
-void Monitor::button_poll_complete(struct bt_conn *conn, uint8_t err,
+void Plejd::Monitor::button_poll_complete(struct bt_conn *conn, uint8_t err,
 				 struct bt_gatt_write_params *params)
 {
 	ARG_UNUSED(conn);
@@ -455,7 +282,7 @@ void Monitor::button_poll_complete(struct bt_conn *conn, uint8_t err,
 	}
 }
 
-int Monitor::start_button_poll(void)
+int Plejd::Monitor::start_button_poll(void)
 {
 	if (plejd_conn == NULL || gatt_handles.data == 0U) {
 		return -ENOTCONN;
@@ -489,7 +316,7 @@ int Monitor::start_button_poll(void)
 	return err;
 }
 
-void Monitor::temperature_read_write_complete(
+void Plejd::Monitor::temperature_read_write_complete(
 	struct bt_conn *conn, uint8_t err,
 	struct bt_gatt_write_params *params)
 {
@@ -509,7 +336,7 @@ void Monitor::temperature_read_write_complete(
 	start_next_temperature_read();
 }
 
-void Monitor::start_next_temperature_read(void)
+void Plejd::Monitor::start_next_temperature_read(void)
 {
 	while (monitor_active && plejd_conn != NULL &&
 	       temperature_read_next_index < Plejd::DeviceMap::DeviceCount()) {
@@ -522,11 +349,11 @@ void Monitor::start_next_temperature_read(void)
 
 		temperature_read_payload[0] = device->address;
 		temperature_read_payload[1] = 0x01U;
-		temperature_read_payload[2] = PLEJD_CMD_TYPE_READ;
+		temperature_read_payload[2] = Plejd::Protocol::kCmdTypeRead;
 		temperature_read_payload[3] =
-			(uint8_t)(PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE >> 8);
+			(uint8_t)(Plejd::Protocol::kCmdTunableWhiteTemperature >> 8);
 		temperature_read_payload[4] =
-			(uint8_t)PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE;
+			(uint8_t)Plejd::Protocol::kCmdTunableWhiteTemperature;
 
 		if (mCrypto.CryptLastdata(
 			    bt_conn_get_dst(plejd_conn), temperature_read_payload,
@@ -561,7 +388,7 @@ void Monitor::start_next_temperature_read(void)
 	}
 }
 
-void Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
+void Plejd::Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
 				   struct bt_gatt_write_params *params)
 {
 	ARG_UNUSED(conn);
@@ -606,7 +433,7 @@ void Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
 	(void)k_work_submit(&control_write_work);
 }
 
-void Monitor::process_control_write(struct k_work *work)
+void Plejd::Monitor::process_control_write(struct k_work *work)
 {
 	struct plejd_control_request request = { 0 };
 	size_t length;
@@ -635,7 +462,7 @@ void Monitor::process_control_write(struct k_work *work)
 		control_write_payload[1] = 0x01;
 		control_write_payload[2] = 0x10;
 		control_write_payload[3] = 0x00;
-		control_write_payload[4] = (uint8_t)PLEJD_CMD_SCENE;
+		control_write_payload[4] = (uint8_t)Plejd::Protocol::kCmdScene;
 		control_write_payload[5] = request.scene_index;
 		length = 6U;
 	} else if (request.set_color_temperature) {
@@ -645,12 +472,12 @@ void Monitor::process_control_write(struct k_work *work)
 		control_write_payload[0] = request.address;
 		control_write_payload[1] = 0x01;
 		control_write_payload[2] = 0x10;
-		control_write_payload[3] = (uint8_t)(PLEJD_CMD_OUTPUT_SET >> 8);
-		control_write_payload[4] = (uint8_t)PLEJD_CMD_OUTPUT_SET;
-		control_write_payload[5] = PLEJD_MINIPKG_SOURCE;
-		control_write_payload[6] = PLEJD_MINIPKG_SOURCE_MANUAL;
+		control_write_payload[3] = (uint8_t)(Plejd::Protocol::kCmdOutputSet >> 8);
+		control_write_payload[4] = (uint8_t)Plejd::Protocol::kCmdOutputSet;
+		control_write_payload[5] = Plejd::Protocol::kMinipkgSource;
+		control_write_payload[6] = Plejd::Protocol::kMinipkgSourceManual;
 		control_write_payload[7] =
-			(uint8_t)(0x10U | PLEJD_MINIPKG_WHITEBALANCE);
+			(uint8_t)(0x10U | Plejd::Protocol::kMinipkgWhitebalance);
 		control_write_payload[8] =
 			(uint8_t)(kelvin >> 8);
 		control_write_payload[9] =
@@ -659,12 +486,12 @@ void Monitor::process_control_write(struct k_work *work)
 	} else if (request.set_thermostat_setpoint ||
 		   request.set_thermostat_mode) {
 		uint16_t command = request.set_thermostat_setpoint ?
-			PLEJD_CMD_THERMOSTAT_SETPOINT :
-			PLEJD_CMD_THERMOSTAT_MODE;
+			Plejd::Protocol::kCmdThermostatSetpoint :
+			Plejd::Protocol::kCmdThermostatMode;
 
 		control_write_payload[0] = request.address;
 		control_write_payload[1] = 0x01U;
-		control_write_payload[2] = PLEJD_CMD_TYPE_WRITE;
+		control_write_payload[2] = Plejd::Protocol::kCmdTypeWrite;
 		control_write_payload[3] = (uint8_t)(command >> 8);
 		control_write_payload[4] = (uint8_t)command;
 		if (request.set_thermostat_setpoint) {
@@ -683,8 +510,8 @@ void Monitor::process_control_write(struct k_work *work)
 		control_write_payload[2] = 0x10;
 		control_write_payload[3] = 0x00;
 		control_write_payload[4] = request.set_level ?
-			(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE_AND_LEVEL :
-			(uint8_t)PLEJD_CMD_GROUP_OUTPUT_STATE;
+			(uint8_t)Plejd::Protocol::kCmdGroupOutputStateAndLevel :
+			(uint8_t)Plejd::Protocol::kCmdGroupOutputState;
 		control_write_payload[5] = request.on ? 0x01 : 0x00;
 		length = 6U;
 	}
@@ -730,7 +557,7 @@ void Monitor::process_control_write(struct k_work *work)
 	}
 }
 
-int Monitor::WriteOutput(uint8_t address, bool on, bool set_level,
+int Plejd::Monitor::WriteOutput(uint8_t address, bool on, bool set_level,
 			       uint8_t level)
 {
 	const Plejd::DeviceMap::Device *device =
@@ -766,7 +593,7 @@ int Monitor::WriteOutput(uint8_t address, bool on, bool set_level,
 	return 0;
 }
 
-int Monitor::WriteColorTemperature(uint8_t address, uint16_t mireds)
+int Plejd::Monitor::WriteColorTemperature(uint8_t address, uint16_t mireds)
 {
 	const Plejd::DeviceMap::Device *device =
 		find_device_by_address(address);
@@ -797,7 +624,7 @@ int Monitor::WriteColorTemperature(uint8_t address, uint16_t mireds)
 	return 0;
 }
 
-int Monitor::WriteThermostatSetpoint(uint8_t address,
+int Plejd::Monitor::WriteThermostatSetpoint(uint8_t address,
 					    int16_t setpoint_centi)
 {
 	const Plejd::DeviceMap::Device *device =
@@ -832,7 +659,7 @@ int Monitor::WriteThermostatSetpoint(uint8_t address,
 	return 0;
 }
 
-int Monitor::WriteThermostatMode(uint8_t address, uint8_t mode)
+int Plejd::Monitor::WriteThermostatMode(uint8_t address, uint8_t mode)
 {
 	const Plejd::DeviceMap::Device *device =
 		find_device_by_address(address);
@@ -862,7 +689,7 @@ int Monitor::WriteThermostatMode(uint8_t address, uint8_t mode)
 	return 0;
 }
 
-int Monitor::ActivateScene(uint8_t scene_index)
+int Plejd::Monitor::ActivateScene(uint8_t scene_index)
 {
 	if (Plejd::DeviceMap::FindScene(scene_index) == NULL) {
 		return -ENOENT;
@@ -880,7 +707,7 @@ int Monitor::ActivateScene(uint8_t scene_index)
 	return 0;
 }
 
-void Monitor::subscribe_lightlevel(uint16_t ccc_handle)
+void Plejd::Monitor::subscribe_lightlevel(uint16_t ccc_handle)
 {
 	lightlevel_subscribe_params = {
 		.notify = lightlevel_notified_cb,
@@ -897,7 +724,7 @@ void Monitor::subscribe_lightlevel(uint16_t ccc_handle)
 	}
 }
 
-void Monitor::lastdata_subscribed(struct bt_conn *conn, uint8_t err,
+void Plejd::Monitor::lastdata_subscribed(struct bt_conn *conn, uint8_t err,
 				struct bt_gatt_subscribe_params *params)
 {
 	ARG_UNUSED(conn);
@@ -913,7 +740,7 @@ void Monitor::lastdata_subscribed(struct bt_conn *conn, uint8_t err,
 	start_next_temperature_read();
 }
 
-void Monitor::subscribe_lastdata(uint16_t ccc_handle)
+void Plejd::Monitor::subscribe_lastdata(uint16_t ccc_handle)
 {
 	lastdata_subscribe_params = {
 		.notify = lastdata_notified_cb,
@@ -929,7 +756,7 @@ void Monitor::subscribe_lastdata(uint16_t ccc_handle)
 	}
 }
 
-uint8_t Monitor::ccc_discovered(struct bt_conn *conn,
+uint8_t Plejd::Monitor::ccc_discovered(struct bt_conn *conn,
 			      const struct bt_gatt_attr *attr,
 			      struct bt_gatt_discover_params *params)
 {
@@ -958,7 +785,7 @@ uint8_t Monitor::ccc_discovered(struct bt_conn *conn,
 	return BT_GATT_ITER_STOP;
 }
 
-void Monitor::start_lightlevel_subscription(void)
+void Plejd::Monitor::start_lightlevel_subscription(void)
 {
 	discover_params = {
 		.uuid = &Plejd::Uuids::kCcc.uuid,
@@ -975,7 +802,7 @@ void Monitor::start_lightlevel_subscription(void)
 	}
 }
 
-void Monitor::start_lastdata_subscription(void)
+void Plejd::Monitor::start_lastdata_subscription(void)
 {
 	discovering_lastdata_ccc = true;
 	discover_params = {
@@ -993,7 +820,7 @@ void Monitor::start_lastdata_subscription(void)
 	}
 }
 
-void Monitor::lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
+void Plejd::Monitor::lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
 				  struct bt_gatt_subscribe_params *params)
 {
 	ARG_UNUSED(conn);
@@ -1012,10 +839,10 @@ void Monitor::lightlevel_subscribed(struct bt_conn *conn, uint8_t err,
 		LOG_WRN("Keeping Plejd connection; light-level poll will retry");
 	}
 	k_work_schedule(&lightlevel_poll_work,
-			K_MSEC(PLEJD_STATE_POLL_INTERVAL_MS));
+			K_MSEC(Plejd::Protocol::kStatePollIntervalMs));
 }
 
-void Monitor::authentication_complete(struct bt_conn *conn, int status)
+void Plejd::Monitor::authentication_complete(struct bt_conn *conn, int status)
 {
 	if (conn != plejd_conn) {
 		return;
@@ -1029,7 +856,7 @@ void Monitor::authentication_complete(struct bt_conn *conn, int status)
 	start_lightlevel_subscription();
 }
 
-void Monitor::Connected(struct bt_conn *conn,
+void Plejd::Monitor::Connected(struct bt_conn *conn,
 			const Plejd::GattHandles *handles)
 {
 	plejd_conn = conn;
@@ -1047,7 +874,7 @@ void Monitor::Connected(struct bt_conn *conn,
 	}
 }
 
-void Monitor::Disconnected(struct bt_conn *conn, uint8_t reason)
+void Plejd::Monitor::Disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	ARG_UNUSED(reason);
 
@@ -1066,10 +893,14 @@ void Monitor::Disconnected(struct bt_conn *conn, uint8_t reason)
 	plejd_conn = NULL;
 }
 
-int Monitor::Init(void)
+int Plejd::Monitor::Init(void)
 {
+	if (instance != nullptr) {
+		return -EALREADY;
+	}
 	k_mutex_init(&pending_control_mutex);
 	k_work_init_delayable(&lightlevel_poll_work, poll_lightlevels_cb);
 	k_work_init(&control_write_work, process_control_write_cb);
+	instance = this;
 	return 0;
 }

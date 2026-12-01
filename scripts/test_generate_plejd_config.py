@@ -1,9 +1,30 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from generate_plejd_config import device_map, scene_button_map, scene_map
+from generate_plejd_config import device_map, generate_config, scene_button_map, scene_map
 
 
 class DeviceMapTest(unittest.TestCase):
+    def test_generated_counts_preserve_empty_scene_maps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = root / "env"
+            diagnostics = root / "diagnostics.json"
+            env.write_text("PLEJD_CRYPTO_KEY=" + "-".join(["00"] * 16), encoding="utf-8")
+            diagnostics.write_text(json.dumps({"data": {
+                "devices": [{"deviceId": "relay", "title": "Relay", "traits": 0}],
+                "outputAddress": {"relay": [17]},
+            }}), encoding="utf-8")
+            map_header = root / "device_map_data.h"
+            generate_config(env, diagnostics, root / "config.h", root / "config.c", map_header)
+
+            generated = map_header.read_text(encoding="utf-8")
+            self.assertIn("inline constexpr size_t kPlejdDeviceMapCount = 1;", generated)
+            self.assertIn("inline constexpr size_t kPlejdSceneMapCount = 0;", generated)
+            self.assertIn("inline constexpr size_t kPlejdSceneButtonMapCount = 0;", generated)
+
     def test_device_traits_identify_dimmable_outputs(self):
         data = {
             "devices": [

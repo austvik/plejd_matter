@@ -9,6 +9,7 @@
 #include "plejd.h"
 #include "plejd/auth.h"
 #include "plejd/crypto.h"
+#include "plejd/monitor.h"
 #include "watchdog.h"
 
 LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
@@ -25,17 +26,19 @@ int main(void)
 	}
 	static Plejd::Crypto crypto;
 	static Plejd::Auth auth;
+	static Plejd::Monitor monitor(crypto, auth);
+	static Plejd::Watchdog watchdog;
 	if (crypto.Init()) {
 		return -EIO;
 	}
 
-	int err = Plejd::Watchdog::Instance().Start();
+	int err = watchdog.Start();
 	if (err) {
 		LOG_ERR("Watchdog start failed: %d", err);
 		return err;
 	}
 
-	err = plejd_matter_start(crypto, auth);
+	err = plejd_matter_start(monitor);
 	if (err) {
 		LOG_ERR("Matter gateway stopped: %d", err);
 		return err;

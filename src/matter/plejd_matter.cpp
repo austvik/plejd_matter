@@ -22,8 +22,8 @@
 #include "clusters/identify.h"
 #include "device_map.h"
 #include "plejd/discovery.h"
+#include "plejd/monitor.h"
 #include "monitor.h"
-#include "plejd_bridge.h"
 #include "watchdog.h"
 #include "matter_bridged_device.h"
 #include "plejd_light_device.h"
@@ -35,6 +35,7 @@ LOG_MODULE_REGISTER(app, CONFIG_CHIP_APP_LOG_LEVEL);
 
 #include "plejd_groups_handler.h"
 #include "plejd_matter_updates.h"
+#include "plejd_matter_startup.h"
 #include "plejd_thermostat_handler.h"
 
 extern void emberAfLevelControlClusterServerInitCallback(chip::EndpointId endpoint);
@@ -61,11 +62,8 @@ UpdateRouter sUpdateRouter(sProviders, sThermostatProviders, sSceneProviders);
 PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
 PlejdThermostatCommandHandler *sThermostatCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
-bool sPlejdDiscoveryInitialized = false;
-bool sMatterBleAdvertisingStarted = false;
-bool sPlejdDiscoveryStarted = false;
-Plejd::Crypto *sCrypto;
-Plejd::Auth *sAuth;
+using MatterStartup = Startup<Plejd::Monitor, Plejd::Discovery>;
+MatterStartup *sStartup;
 
 constexpr bool CountsFit(size_t deviceCount, size_t sceneCount, size_t maxEndpoints)
 {
@@ -273,80 +271,40 @@ CHIP_ERROR AddMappedDevices()
 	return CHIP_NO_ERROR;
 }
 
-int StartPlejdDiscoveryWhenReady()
+CHIP_ERROR InitMatterBridge()
 {
-	if (!sPlejdDiscoveryInitialized || sPlejdDiscoveryStarted) {
-		return 0;
-	}
-
-	const bool commissioned =
-		chip::Server::GetInstance().GetFabricTable().FabricCount() != 0;
-	if (!commissioned && !sMatterBleAdvertisingStarted) {
-		return 0;
-	}
-
-	LOG_INF("Starting Plejd discovery");
-	const int err = Plejd::Discovery::Instance().Start();
-	if (err != 0) {
-		LOG_ERR("Plejd discovery could not start after Matter BLE advertising: %d", err);
-		return err;
-	}
-
-	sPlejdDiscoveryStarted = true;
-	LOG_INF("Plejd discovery started after Matter BLE advertising");
-	return 0;
+	return Nrf::BridgeManager::Instance().Init(AddMappedDevices);
 }
 
-void HandleMatterEvent(const chip::DeviceLayer::ChipDeviceEvent *event)
+bool IsCommissioned()
 {
-	if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
-	    event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started) {
-		sMatterBleAdvertisingStarted = true;
-		(void)StartPlejdDiscoveryWhenReady();
-	}
+	return chip::Server::GetInstance().GetFabricTable().FabricCount() != 0;
 }
 
 void MatterEventHandler(const chip::DeviceLayer::ChipDeviceEvent *event, intptr_t arg)
 {
 	Nrf::Matter::DefaultEventHandler(event, arg);
-	HandleMatterEvent(event);
+	if (event->Type == chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange &&
+	    event->CHIPoBLEAdvertisingChange.Result == chip::DeviceLayer::kActivity_Started) {
+		sStartup->AdvertisingStarted();
+	}
 }
 
 CHIP_ERROR PostServerInit()
 {
-	CHIP_ERROR err = Nrf::BridgeManager::Instance().Init(AddMappedDevices);
-	if (err != CHIP_NO_ERROR) {
-		LOG_ERR("Matter bridge initialization failed: %" CHIP_ERROR_FORMAT, err.Format());
-		return err;
-	}
-
-	int plejdErr = plejd_monitor_init(*sCrypto, *sAuth);
-	if (plejdErr != 0) {
-		LOG_ERR("Plejd monitor initialization failed: %d", plejdErr);
-		return CHIP_ERROR_INTERNAL;
-	}
-
-	plejdErr = Plejd::Discovery::Instance().Init(plejd_monitor_connected,
-						    plejd_monitor_disconnected);
-	if (plejdErr != 0) {
-		LOG_ERR("Plejd discovery initialization failed: %d", plejdErr);
-		return CHIP_ERROR_INTERNAL;
-	}
-
-	sPlejdDiscoveryInitialized = true;
-	if (StartPlejdDiscoveryWhenReady() != 0) {
-		return CHIP_ERROR_INTERNAL;
-	}
-
-	return CHIP_NO_ERROR;
+	return sStartup->Init();
 }
 
 } // namespace
 
-int plejd_matter_start(Plejd::Crypto &crypto, Plejd::Auth &auth)
+int plejd_matter_start(Plejd::Monitor &monitor)
 {
-	sCrypto = &crypto;
-	sAuth = &auth;
+	if (sStartup != nullptr) {
+		return -EALREADY;
+	}
+	static MatterStartup startup(monitor, Plejd::Discovery::Instance(),
+				     InitMatterBridge, IsCommissioned);
+	sStartup = &startup;
 	CHIP_ERROR err = Nrf::Matter::PrepareServer(
 		Nrf::Matter::InitData{ .mEventHandler = MatterEventHandler,
 				       .mPostServerInitClbk = PostServerInit });
@@ -373,10 +331,11 @@ int plejd_matter_start(Plejd::Crypto &crypto, Plejd::Auth &auth)
 	}
 }
 
-void plejd_matter_heartbeat(void)
+void plejd_matter_heartbeat(Plejd::Watchdog &watchdog)
 {
 	CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
-		[](intptr_t) { Plejd::Watchdog::Instance().MatterAlive(); }, 0);
+		[](intptr_t context) { reinterpret_cast<Plejd::Watchdog *>(context)->MatterAlive(); },
+		reinterpret_cast<intptr_t>(&watchdog));
 	if (err != CHIP_NO_ERROR) {
 		LOG_WRN("Matter heartbeat scheduling failed: %" CHIP_ERROR_FORMAT, err.Format());
 	}

@@ -90,10 +90,18 @@ public:
 int test_monitor_init(Plejd::Crypto &crypto)
 {
 	static Plejd::MonitorTestAuth auth;
-	return plejd_monitor_init(crypto, auth);
+	static Plejd::Monitor monitor(crypto, auth);
+	return monitor.Init();
 }
 
-namespace {
+int test_monitor_init_another(Plejd::Crypto &crypto)
+{
+	static Plejd::MonitorTestAuth auth;
+	static Plejd::Monitor monitor(crypto, auth);
+	return monitor.Init();
+}
+
+namespace Plejd {
 struct MonitorTestAccess {
 	static void Reset()
 	{
@@ -116,9 +124,9 @@ struct MonitorTestAccess {
 		monitor.next_scene_index = 0U;
 	}
 };
-} // namespace
+} // namespace Plejd
 
 extern "C" void test_monitor_reset(void)
 {
-	MonitorTestAccess::Reset();
+	Plejd::MonitorTestAccess::Reset();
 }

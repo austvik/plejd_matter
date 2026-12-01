@@ -3,26 +3,27 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <zephyr/bluetooth/addr.h>
-#include <zephyr/bluetooth/uuid.h>
+namespace Plejd::Protocol {
 
-#define PLEJD_ADVERTISED_NAME "P mesh"
-#define PLEJD_LIGHTLEVEL_RECORD_SIZE 10
-#define PLEJD_LASTDATA_MAX_LEN 64
-#define PLEJD_STATE_POLL_INTERVAL_MS 5000
-#define PLEJD_CMD_EVENT_PREPARE 0x0015
-#define PLEJD_CMD_EVENT_FIRED 0x0016
-#define PLEJD_CMD_SCENE 0x0021
-#define PLEJD_CMD_GROUP_OUTPUT_STATE 0x0097
-#define PLEJD_CMD_GROUP_OUTPUT_STATE_AND_LEVEL 0x0098
-#define PLEJD_CMD_OUTPUT_STATE_AND_LEVEL 0x00c8
-#define PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE 0x0101
-#define PLEJD_CMD_THERMOSTAT_SETPOINT 0x045c
-#define PLEJD_CMD_THERMOSTAT_MODE 0x045f
-#define PLEJD_CMD_OUTPUT_SET 0x0420
-#define PLEJD_MINIPKG_WHITEBALANCE 0x01
-#define PLEJD_MINIPKG_SOURCE 0x03
-#define PLEJD_MINIPKG_SOURCE_MANUAL 0x01
-#define PLEJD_CMD_TYPE_READ 0x02
-#define PLEJD_CMD_TYPE_WRITE 0x00
-#define PLEJD_DOUBLE_CLICK_WINDOW_MS 500
+inline constexpr char kAdvertisedName[] = "P mesh";
+inline constexpr size_t kLightlevelRecordSize = 10;
+inline constexpr size_t kLastdataMaxLength = 64;
+inline constexpr uint32_t kStatePollIntervalMs = 5000;
+inline constexpr uint16_t kCmdEventPrepare = 0x0015;
+inline constexpr uint16_t kCmdEventFired = 0x0016;
+inline constexpr uint16_t kCmdScene = 0x0021;
+inline constexpr uint16_t kCmdGroupOutputState = 0x0097;
+inline constexpr uint16_t kCmdGroupOutputStateAndLevel = 0x0098;
+inline constexpr uint16_t kCmdOutputStateAndLevel = 0x00c8;
+inline constexpr uint16_t kCmdTunableWhiteTemperature = 0x0101;
+inline constexpr uint16_t kCmdThermostatSetpoint = 0x045c;
+inline constexpr uint16_t kCmdThermostatMode = 0x045f;
+inline constexpr uint16_t kCmdOutputSet = 0x0420;
+inline constexpr uint8_t kMinipkgWhitebalance = 0x01;
+inline constexpr uint8_t kMinipkgSource = 0x03;
+inline constexpr uint8_t kMinipkgSourceManual = 0x01;
+inline constexpr uint8_t kCmdTypeRead = 0x02;
+inline constexpr uint8_t kCmdTypeWrite = 0x00;
+inline constexpr uint32_t kDoubleClickWindowMs = 500;
+
+} // namespace Plejd::Protocol

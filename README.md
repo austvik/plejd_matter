@@ -92,8 +92,8 @@ notifications, tracks per-device state and forwards changes to Matter.
 thermostat controls;
 `plejd/plejd_thermostat.cpp` decodes thermostat state;
 `matter/plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
-`matter/plejd_bridge.cpp` maps monitor errors, while mapped devices and scenes
-validate their own configuration. Thermostat setpoint calculations live in
+`matter/plejd_matter_startup.h` coordinates bridge, monitor and discovery startup;
+Mapped devices and scenes validate their own configuration. Thermostat setpoint calculations live in
 `matter/plejd_thermostat_setpoint.h`. The Matter
 device classes live under `matter/` in `plejd_light_device.h`, `plejd_scene_device.h` and
 `plejd_thermostat_device.h`, and their endpoint definitions in
@@ -114,8 +114,8 @@ configuration.
 - Upgrade firmware and unit tests from C++20 to C++23 when the Matter SDK
   supports it.
 - Add persistent Matter Groups support, including group creation and storage.
-- Add more firmware unit tests: endpoint creation and startup glue left in
-  `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
+- Add more firmware unit tests: endpoint creation and Matter server integration
+  in `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
 - Add fuzz testing of the parsers that handle untrusted input, such as
   `Plejd::State::HandleLightlevel`, `Plejd::State::HandleLastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on

@@ -20,6 +20,7 @@ void test_monitor_reset(void);
 
 void test_crypto_forget_key(Plejd::Crypto &crypto);
 int test_monitor_init(Plejd::Crypto &crypto);
+int test_monitor_init_another(Plejd::Crypto &crypto);
 
 namespace {
 
@@ -83,10 +84,10 @@ struct {
 	int reachable_calls;
 	bool reachable;
 	int lightlevel_calls;
-	uint8_t lightlevel_data[PLEJD_LASTDATA_MAX_LEN];
+	uint8_t lightlevel_data[Plejd::Protocol::kLastdataMaxLength];
 	uint16_t lightlevel_length;
 	int lastdata_calls;
-	uint8_t lastdata_data[PLEJD_LASTDATA_MAX_LEN];
+	uint8_t lastdata_data[Plejd::Protocol::kLastdataMaxLength];
 	uint16_t lastdata_length;
 	bool lastdata_button_event;
 } fake;
@@ -184,7 +185,7 @@ void bring_up_lastdata()
 
 void notify_lastdata(const uint8_t *plain, size_t length)
 {
-	uint8_t cipher[PLEJD_LASTDATA_MAX_LEN];
+	uint8_t cipher[Plejd::Protocol::kLastdataMaxLength];
 
 	crypt(plain, length, cipher);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, cipher,
@@ -303,6 +304,11 @@ void plejd_matter_set_reachable(bool reachable)
 }
 
 ZTEST_SUITE(monitor, NULL, setup, before, NULL, NULL);
+
+ZTEST(monitor, test_only_one_monitor_can_own_callbacks)
+{
+	zassert_equal(test_monitor_init_another(crypto), -EALREADY);
+}
 
 /* Connection and startup */
 
@@ -430,10 +436,10 @@ ZTEST(monitor, test_lightlevel_subscription_makes_bridge_reachable_and_polls)
 ZTEST(monitor, test_lightlevel_poll_is_repeated)
 {
 	bring_up_monitor();
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 1);
 	zassert_equal(fake.writes[0].handle, kLightlevelHandle);
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 2);
 }
 
@@ -441,10 +447,10 @@ ZTEST(monitor, test_lightlevel_poll_queue_failure_disconnects)
 {
 	bring_up_monitor();
 	fake.write_result = -ENOMEM;
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.disconnect_count, 1);
 	/* The poll is not rescheduled after a failed request. */
-	k_msleep(2 * PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(2 * Plejd::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 1);
 }
 
@@ -462,7 +468,7 @@ ZTEST(monitor, test_lightlevel_initial_poll_failure_keeps_connection)
 	zassert_equal(fake.disconnect_count, 0);
 
 	fake.write_result = 0;
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 2);
 }
 
@@ -470,7 +476,7 @@ ZTEST(monitor, test_lightlevel_poll_write_error_disconnects)
 {
 	bring_up_monitor();
 	fake.write_count = 0;
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 1);
 	fake.writes[0].func(conn, 3, fake.writes[0].params);
 	zassert_equal(fake.disconnect_count, 1);
@@ -480,13 +486,13 @@ ZTEST(monitor, test_lightlevel_poll_write_error_disconnects)
 ZTEST(monitor, test_poll_completion_starts_lastdata_subscription_once)
 {
 	bring_up_monitor();
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS + 100);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
 	fake.writes[0].func(conn, 0, fake.writes[0].params);
 	zassert_equal(fake.discover_count, 2);
 	zassert_equal(fake.discovers[1].start_handle, kLastdataHandle + 1);
 	zassert_equal(fake.discovers[1].end_handle, kServiceEnd);
 
-	k_msleep(PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(Plejd::Protocol::kStatePollIntervalMs);
 	fake.writes[1].func(conn, 0, fake.writes[1].params);
 	zassert_equal(fake.discover_count, 2);
 }
@@ -519,7 +525,7 @@ ZTEST(monitor, test_lastdata_subscription_requests_initial_temperatures)
 
 	/* Only the tunable-white device is queried. */
 	zassert_equal(fake.write_count, 1);
-	const uint8_t expected[] = { kTunable, 0x01, PLEJD_CMD_TYPE_READ, 0x01,
+	const uint8_t expected[] = { kTunable, 0x01, Plejd::Protocol::kCmdTypeRead, 0x01,
 				     0x01 };
 	expect_write(0, expected, sizeof(expected));
 
@@ -527,7 +533,7 @@ ZTEST(monitor, test_lastdata_subscription_requests_initial_temperatures)
 	complete_write(0);
 	zassert_equal(fake.write_count, 2);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					PLEJD_CMD_EVENT_PREPARE };
+					Plejd::Protocol::kCmdEventPrepare };
 	expect_write(1, button_poll, sizeof(button_poll));
 }
 
@@ -643,19 +649,19 @@ ZTEST(monitor, test_lastdata_subscription_end_stops_iteration)
 
 ZTEST(monitor, test_lastdata_notification_with_bad_length_is_dropped)
 {
-	uint8_t data[PLEJD_LASTDATA_MAX_LEN + 1] = {};
+	uint8_t data[Plejd::Protocol::kLastdataMaxLength + 1] = {};
 
 	bring_up_monitor();
 	bring_up_lastdata();
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data, 4);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
-				     PLEJD_LASTDATA_MAX_LEN + 1);
+				     Plejd::Protocol::kLastdataMaxLength + 1);
 	zassert_equal(fake.lastdata_calls, 0);
 
 	/* The limits themselves are accepted. */
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data, 5);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
-				     PLEJD_LASTDATA_MAX_LEN);
+				     Plejd::Protocol::kLastdataMaxLength);
 	zassert_equal(fake.lastdata_calls, 2);
 }
 
@@ -682,7 +688,7 @@ ZTEST(monitor, test_button_event_requests_the_next_event)
 	notify_lastdata(plain, sizeof(plain));
 	zassert_equal(fake.write_count, 1);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					PLEJD_CMD_EVENT_PREPARE };
+					Plejd::Protocol::kCmdEventPrepare };
 	expect_write(0, button_poll, sizeof(button_poll));
 }
 
@@ -1135,7 +1141,7 @@ ZTEST(monitor, test_disconnect_stops_polling)
 {
 	bring_up_monitor();
 	plejd_monitor_disconnected(conn, 0);
-	k_msleep(2 * PLEJD_STATE_POLL_INTERVAL_MS);
+	k_msleep(2 * Plejd::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 0);
 }
 

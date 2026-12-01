@@ -29,7 +29,7 @@ bool Plejd::DeviceMap::Scene::Validate(uint16_t last_endpoint_id, bool index_in_
 
 size_t Plejd::DeviceMap::DeviceCount()
 {
-	return sizeof(plejd_device_map) / sizeof(plejd_device_map[0]);
+	return kPlejdDeviceMapCount;
 }
 
 const Plejd::DeviceMap::Device *Plejd::DeviceMap::DeviceAt(size_t index)
@@ -54,7 +54,7 @@ const Plejd::DeviceMap::Device *Plejd::DeviceMap::FindDevice(uint8_t address)
 
 size_t Plejd::DeviceMap::SceneCount()
 {
-	return PLEJD_SCENE_MAP_COUNT;
+	return kPlejdSceneMapCount;
 }
 
 const Plejd::DeviceMap::Scene *Plejd::DeviceMap::SceneAt(size_t index)
@@ -80,7 +80,7 @@ const Plejd::DeviceMap::Scene *Plejd::DeviceMap::FindScene(uint8_t scene_index)
 const Plejd::DeviceMap::SceneButton *
 Plejd::DeviceMap::FindSceneButton(uint8_t address, uint8_t button)
 {
-	for (size_t i = 0; i < PLEJD_SCENE_BUTTON_MAP_COUNT; i++) {
+	for (size_t i = 0; i < kPlejdSceneButtonMapCount; i++) {
 		if (plejd_scene_button_map[i].address == address &&
 		    plejd_scene_button_map[i].button == button) {
 			return &plejd_scene_button_map[i];

@@ -144,7 +144,6 @@ target_sources(app PRIVATE
 	src/device_map.cpp
 	src/plejd/discovery.cpp
 	src/main.cpp
-	src/matter/plejd_bridge.cpp
 	src/matter/plejd_matter_endpoints.cpp
 	src/matter/plejd_matter.cpp
 	src/plejd/plejd_thermostat.cpp

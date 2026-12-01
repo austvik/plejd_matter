@@ -4,11 +4,11 @@
 #include <stdint.h>
 
 namespace Plejd {
-class Auth;
-class Crypto;
+class Monitor;
+class Watchdog;
 }
 
-int plejd_matter_start(Plejd::Crypto &crypto, Plejd::Auth &auth);
+int plejd_matter_start(Plejd::Monitor &monitor);
 void plejd_matter_update_output(uint8_t address, bool on, uint8_t level,
 				bool update_level);
 void plejd_matter_update_color_temperature(uint8_t address, uint16_t mireds);
@@ -20,4 +20,4 @@ void plejd_matter_update_thermostat(uint8_t address,
 				    bool heating);
 void plejd_matter_update_scene(uint8_t scene_index, bool active);
 void plejd_matter_set_reachable(bool reachable);
-void plejd_matter_heartbeat(void);
+void plejd_matter_heartbeat(Plejd::Watchdog &watchdog);
