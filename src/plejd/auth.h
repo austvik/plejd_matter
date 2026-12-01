@@ -6,7 +6,7 @@
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 
-#include "plejd_crypto.h"
+#include "crypto.h"
 
 namespace Plejd {
 
@@ -52,10 +52,10 @@ private:
 	ReadStage mReadStage{ ReadStage::None };
 	struct bt_gatt_write_params mWriteParams{};
 	struct bt_gatt_read_params mReadParams{};
-	uint8_t mReadBuffer[PLEJD_CRYPTO_KEY_SIZE]{};
+	uint8_t mReadBuffer[Crypto::kKeySize]{};
 	size_t mReadBufferLength{};
 	uint8_t mAuthStartValue{};
-	uint8_t mAuthResponseValue[PLEJD_CRYPTO_KEY_SIZE]{};
+	uint8_t mAuthResponseValue[Crypto::kKeySize]{};
 	uint8_t mPingValue{};
 };
 

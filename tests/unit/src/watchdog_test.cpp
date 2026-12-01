@@ -77,7 +77,7 @@ ZTEST(watchdog, test_start_fails_when_hardware_watchdog_not_ready)
 {
 	test_watchdog_set_device_ready(false);
 
-	zassert_equal(plejd_watchdog_start(), -ENODEV);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), -ENODEV);
 	zassert_equal(fake.init_calls, 0);
 	zassert_equal(fake.add_calls, 0);
 }
@@ -86,13 +86,13 @@ ZTEST(watchdog, test_start_propagates_init_failure)
 {
 	fake.init_result = -EIO;
 
-	zassert_equal(plejd_watchdog_start(), -EIO);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), -EIO);
 	zassert_equal(fake.add_calls, 0);
 }
 
 ZTEST(watchdog, test_start_registers_two_channels_that_reset_the_soc)
 {
-	zassert_equal(plejd_watchdog_start(), 0);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), 0);
 
 	zassert_equal(fake.init_calls, 1);
 	zassert_equal(fake.add_calls, 2);
@@ -104,11 +104,11 @@ ZTEST(watchdog, test_start_registers_two_channels_that_reset_the_soc)
 ZTEST(watchdog, test_start_fails_when_a_channel_cannot_be_added)
 {
 	fake.add_fail_at = 1;
-	zassert_equal(plejd_watchdog_start(), -ENOMEM);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), -ENOMEM);
 
 	before(NULL);
 	fake.add_fail_at = 2;
-	zassert_equal(plejd_watchdog_start(), -ENOMEM);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), -ENOMEM);
 
 	/* No heartbeat may be scheduled when setup failed. */
 	k_msleep(HEARTBEAT_PERIOD_MS * 2);
@@ -117,7 +117,7 @@ ZTEST(watchdog, test_start_fails_when_a_channel_cannot_be_added)
 
 ZTEST(watchdog, test_heartbeat_runs_immediately_and_periodically)
 {
-	zassert_equal(plejd_watchdog_start(), 0);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), 0);
 
 	k_msleep(100);
 	zassert_equal(fake.matter_heartbeats, 1);
@@ -134,7 +134,7 @@ ZTEST(watchdog, test_heartbeat_runs_immediately_and_periodically)
 
 ZTEST(watchdog, test_heartbeat_does_not_feed_the_matter_channel)
 {
-	zassert_equal(plejd_watchdog_start(), 0);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), 0);
 	k_msleep(HEARTBEAT_PERIOD_MS * 2);
 
 	/* Only the Matter thread may feed its channel, through matter_alive. */
@@ -143,7 +143,7 @@ ZTEST(watchdog, test_heartbeat_does_not_feed_the_matter_channel)
 
 ZTEST(watchdog, test_matter_alive_is_ignored_before_start)
 {
-	plejd_watchdog_matter_alive();
+	Plejd::Watchdog::Instance().MatterAlive();
 
 	zassert_equal(fake.feed_calls[1], 0);
 	zassert_equal(fake.feed_calls[2], 0);
@@ -151,10 +151,10 @@ ZTEST(watchdog, test_matter_alive_is_ignored_before_start)
 
 ZTEST(watchdog, test_matter_alive_feeds_the_matter_channel)
 {
-	zassert_equal(plejd_watchdog_start(), 0);
+	zassert_equal(Plejd::Watchdog::Instance().Start(), 0);
 
-	plejd_watchdog_matter_alive();
-	plejd_watchdog_matter_alive();
+	Plejd::Watchdog::Instance().MatterAlive();
+	Plejd::Watchdog::Instance().MatterAlive();
 
 	zassert_equal(fake.feed_calls[2], 2);
 }

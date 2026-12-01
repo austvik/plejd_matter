@@ -18,7 +18,7 @@
 #include "monitor.h"
 #include "plejd.h"
 #include "plejd_color_temperature.h"
-#include "plejd_crypto.h"
+#include "plejd/crypto.h"
 #include "plejd/plejd_state.h"
 
 extern "C" {

@@ -368,7 +368,7 @@ extern "C" int plejd_matter_start(void)
 extern "C" void plejd_matter_heartbeat(void)
 {
 	CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
-		[](intptr_t) { plejd_watchdog_matter_alive(); }, 0);
+		[](intptr_t) { Plejd::Watchdog::Instance().MatterAlive(); }, 0);
 	if (err != CHIP_NO_ERROR) {
 		LOG_WRN("Matter heartbeat scheduling failed: %" CHIP_ERROR_FORMAT, err.Format());
 	}

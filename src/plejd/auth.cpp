@@ -8,7 +8,7 @@
 
 #include "auth.h"
 #include "plejd.h"
-#include "plejd_crypto.h"
+#include "crypto.h"
 
 extern "C" {
 #include "plejd_config.h"
@@ -55,10 +55,10 @@ void Plejd::Auth::Finish(int status)
 }
 
 int Plejd::Auth::CalculateResponse(
-	const uint8_t challenge[PLEJD_CRYPTO_KEY_SIZE],
-	uint8_t response[PLEJD_CRYPTO_KEY_SIZE])
+	const uint8_t challenge[Crypto::kKeySize],
+	uint8_t response[Crypto::kKeySize])
 {
-	uint8_t input[PLEJD_CRYPTO_KEY_SIZE];
+	uint8_t input[Crypto::kKeySize];
 	uint8_t digest[32];
 	size_t digest_length = 0;
 	psa_status_t status;
@@ -75,8 +75,8 @@ int Plejd::Auth::CalculateResponse(
 		return -EIO;
 	}
 
-	for (size_t i = 0; i < PLEJD_CRYPTO_KEY_SIZE; i++) {
-		response[i] = digest[i] ^ digest[i + PLEJD_CRYPTO_KEY_SIZE];
+	for (size_t i = 0; i < Crypto::kKeySize; i++) {
+		response[i] = digest[i] ^ digest[i + Crypto::kKeySize];
 	}
 	memset(digest, 0, sizeof(digest));
 	return 0;

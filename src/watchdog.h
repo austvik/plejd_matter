@@ -1,18 +1,31 @@
-#ifndef PLEJD_WATCHDOG_H
-#define PLEJD_WATCHDOG_H
+#pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include <zephyr/device.h>
+#include <zephyr/kernel.h>
 
-/* Starts the hardware-backed task watchdog and its periodic heartbeat. */
-int plejd_watchdog_start(void);
+namespace Plejd {
 
-/* Called from the Matter thread to prove it is still processing work. */
-void plejd_watchdog_matter_alive(void);
+class Watchdog {
+public:
+	static Watchdog &Instance();
+	int Start();
+	void MatterAlive();
 
-#ifdef __cplusplus
-}
-#endif
+private:
+	friend struct WatchdogTestAccess;
 
-#endif
+	Watchdog() = default;
+	Watchdog(const Watchdog &) = delete;
+	Watchdog &operator=(const Watchdog &) = delete;
+
+	static void HeartbeatCallback(struct k_work *work);
+	void Heartbeat();
+
+	static Watchdog sInstance;
+	static const struct device *const sHardwareWatchdog;
+	struct k_work_delayable mHeartbeatWork{};
+	int mWorkqueueChannel{ -1 };
+	int mMatterChannel{ -1 };
+};
+
+} // namespace Plejd

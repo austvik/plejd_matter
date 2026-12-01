@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "plejd.h"
 #include "plejd_color_temperature.h"
-#include "plejd_crypto.h"
+#include "crypto.h"
 #include "plejd_state.h"
 
 LOG_MODULE_REGISTER(plejd_monitor, LOG_LEVEL_INF);
@@ -348,8 +348,8 @@ uint8_t Monitor::lastdata_notified(struct bt_conn *conn,
 		return BT_GATT_ITER_CONTINUE;
 	}
 
-	if (plejd_crypt_lastdata(bt_conn_get_dst(conn),
-				 static_cast<const uint8_t *>(data), length, decoded)) {
+	if (Plejd::Crypto::Instance().CryptLastdata(
+		    bt_conn_get_dst(conn), static_cast<const uint8_t *>(data), length, decoded)) {
 		return BT_GATT_ITER_CONTINUE;
 	}
 
@@ -444,10 +444,9 @@ int Monitor::start_button_poll(void)
 		return 0;
 	}
 
-	if (plejd_crypt_lastdata(bt_conn_get_dst(plejd_conn),
-				 button_poll_payload,
-				 sizeof(button_poll_payload),
-				 encrypted_button_poll_payload)) {
+	if (Plejd::Crypto::Instance().CryptLastdata(
+		    bt_conn_get_dst(plejd_conn), button_poll_payload,
+		    sizeof(button_poll_payload), encrypted_button_poll_payload)) {
 		return -EIO;
 	}
 
@@ -506,10 +505,9 @@ void Monitor::start_next_temperature_read(void)
 		temperature_read_payload[4] =
 			(uint8_t)PLEJD_CMD_TUNABLE_WHITE_TEMPERATURE;
 
-		if (plejd_crypt_lastdata(bt_conn_get_dst(plejd_conn),
-					 temperature_read_payload,
-					 sizeof(temperature_read_payload),
-					 encrypted_temperature_read_payload)) {
+		if (Plejd::Crypto::Instance().CryptLastdata(
+			    bt_conn_get_dst(plejd_conn), temperature_read_payload,
+			    sizeof(temperature_read_payload), encrypted_temperature_read_payload)) {
 			LOG_ERR("Could not encrypt initial Plejd temperature query for address %u",
 				device->address);
 			continue;
@@ -676,9 +674,9 @@ void Monitor::process_control_write(struct k_work *work)
 		length = 8U;
 	}
 
-	if (plejd_crypt_lastdata(bt_conn_get_dst(plejd_conn),
-				 control_write_payload, length,
-				 encrypted_control_write_payload)) {
+	if (Plejd::Crypto::Instance().CryptLastdata(
+		    bt_conn_get_dst(plejd_conn), control_write_payload, length,
+		    encrypted_control_write_payload)) {
 		if (request.set_scene) {
 			LOG_ERR("Could not encrypt Plejd scene trigger: index=%u",
 				request.scene_index);

@@ -10,13 +10,13 @@
 extern "C" {
 #include "matter_bridge.h"
 #include "plejd.h"
-#include "plejd_crypto.h"
 
 void test_monitor_reset(void);
 void test_crypto_forget_key(void);
 }
 
 #include "plejd/auth.h"
+#include "plejd/crypto.h"
 #include "monitor.h"
 
 namespace {
@@ -100,7 +100,7 @@ void before(void *)
 	memset(&fake, 0, sizeof(fake));
 	test_monitor_reset();
 	test_crypto_forget_key();
-	zassert_equal(plejd_crypto_init(), 0);
+	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
 }
 
 void run_work()
@@ -124,7 +124,7 @@ Plejd::GattHandles handles()
 /* XOR keystream: encrypting twice yields the original bytes. */
 void crypt(const uint8_t *in, size_t length, uint8_t *out)
 {
-	zassert_equal(plejd_crypt_lastdata(&peer, in, length, out), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&peer, in, length, out), 0);
 }
 
 /* Decrypts the n-th write the monitor made to the data characteristic. */
@@ -1104,7 +1104,7 @@ ZTEST(monitor, test_encryption_failure_drops_only_that_request)
 	run_work();
 	zassert_equal(fake.write_count, 0);
 
-	zassert_equal(plejd_crypto_init(), 0);
+	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
 	plejd_monitor_write_output(kTunable, true, false, 0);
 	run_work();
 	zassert_equal(fake.write_count, 1);

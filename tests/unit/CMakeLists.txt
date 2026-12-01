@@ -39,16 +39,18 @@ target_sources(app PRIVATE
 	src/discovery_access.cpp
 	src/plejd_bridge_test.cpp
 	src/plejd_crypto_test.cpp
-	src/plejd_crypto_access.c
+	src/plejd_crypto_access.cpp
 	src/monitor_test.cpp
 	src/monitor_access.cpp
 	src/plejd_state_test.cpp
 	src/watchdog_test.cpp
-	src/watchdog_access.c
+	src/watchdog_access.cpp
+	src/watchdog_device.c
 	src/thermostat_test.cpp
 	${PLEJD_SRC}/plejd/auth.cpp
 	${PLEJD_SRC}/device_map.c
 	${PLEJD_SRC}/plejd_bridge.c
+	${PLEJD_SRC}/plejd/crypto.cpp
 	${PLEJD_SRC}/plejd/plejd_state.cpp
 	${PLEJD_SRC}/plejd/plejd_thermostat.cpp
 	${PLEJD_SRC}/plejd_uuids.c

@@ -84,7 +84,7 @@ Unrelated BLE advertisers are ignored.
 ## Firmware modules
 
 `plejd/discovery.cpp` scans for Plejd advertisers and discovers GATT characteristics.
-`plejd/auth.cpp` handles the challenge-response handshake, while `plejd_crypto.c` contains
+`plejd/auth.cpp` handles the challenge-response handshake, while `plejd/crypto.cpp` contains
 LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
 device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
@@ -101,9 +101,9 @@ device classes live in `plejd_light_device.h`, `plejd_scene_device.h` and
 `plejd_thermostat_provider.h`. `plejd_matter_updates.h` schedules and routes
 state updates to those providers. Groups and thermostat commands are handled
 in `plejd_groups_handler.h` and `plejd_thermostat_handler.h`.
-`watchdog.c` runs a hardware-backed task watchdog (30 s timeout) that resets
+`watchdog.cpp` runs a hardware-backed task watchdog (30 s timeout) that resets
 the SoC if the system work queue or the Matter thread stops responding.
-`main.c` initializes the crypto module and starts the Matter event loop. The
+`main.cpp` initializes the crypto module and starts the Matter event loop. The
 build generates the crypto key and device map as separate files from local
 configuration.
 
@@ -200,7 +200,7 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 ```
 
 Only sources compiled into the test app are listed, so files that have no
-tests (`plejd_matter.cpp`, `main.c`) do not show up as 0 %.
+tests (`plejd_matter.cpp`, `main.cpp`) do not show up as 0 %.
 
 The Matter device classes and providers are tested against stubs in
 `tests/unit/stubs/` for the bridge and Matter interfaces, because the real

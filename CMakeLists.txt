@@ -143,16 +143,16 @@ target_sources(app PRIVATE
 	src/plejd/auth.cpp
 	src/device_map.c
 	src/plejd/discovery.cpp
-	src/main.c
+	src/main.cpp
 	src/plejd_bridge.c
 	src/plejd_matter_endpoints.cpp
 	src/plejd_matter.cpp
 	src/plejd/plejd_thermostat.cpp
 	src/plejd/monitor.cpp
-	src/plejd_crypto.c
+	src/plejd/crypto.cpp
 	src/plejd/plejd_state.cpp
 	src/plejd_uuids.c
-	src/watchdog.c
+	src/watchdog.cpp
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_manager.cpp"
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_storage_manager.cpp"
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridged_device_data_provider.cpp"
