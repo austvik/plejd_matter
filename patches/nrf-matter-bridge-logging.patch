@@ -1,0 +1,12 @@
+diff --git a/applications/matter_bridge/src/core/bridge_manager.cpp b/applications/matter_bridge/src/core/bridge_manager.cpp
+--- a/applications/matter_bridge/src/core/bridge_manager.cpp
++++ b/applications/matter_bridge/src/core/bridge_manager.cpp
+@@ -324,7 +324,7 @@ CHIP_ERROR BridgeManager::CreateEndpoint(uint8_t index, uint16_t endpointId)
+ 		kAggregatorEndpointId);
+ 
+ 	if (err == CHIP_NO_ERROR) {
+-		LOG_INF("Added device to dynamic endpoint %d (index=%d)", endpointId, index);
++		LOG_DBG("Added device to dynamic endpoint %d (index=%d)", endpointId, index);
+ 		storedDevice->Init(endpointId);
+ 		return CHIP_NO_ERROR;
+ 	} else if (err != CHIP_ERROR_ENDPOINT_EXISTS) {

@@ -167,6 +167,34 @@ ZTEST(plejd_state, test_state_is_shared_between_notification_types)
 	zassert_false(outputs[1].on);
 }
 
+ZTEST(plejd_state, test_equivalent_levels_from_both_sources_are_not_repeated)
+{
+	uint8_t rec[10];
+	uint8_t full[] = { 1, 0, 0xff };
+	uint8_t lower[] = { 1, 0, 0x80 };
+
+	zassert_equal(lastdata(kDimmable, Plejd::Protocol::Command::kOutputStateAndLevel,
+			       full, sizeof(full)), 0);
+	lightlevel_record(rec, kDimmable, 1, 0xfffe);
+	zassert_equal(decoder.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(lastdata(kDimmable, Plejd::Protocol::Command::kOutputStateAndLevel,
+			       full, sizeof(full)), 0);
+	zassert_equal(output_count, 1);
+	zassert_equal(outputs[0].level, 254);
+
+	lightlevel_record(rec, kDimmable, 1, 0x80ff);
+	zassert_equal(decoder.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(lastdata(kDimmable, Plejd::Protocol::Command::kOutputStateAndLevel,
+			       lower, sizeof(lower)), 0);
+	zassert_equal(output_count, 2);
+	zassert_equal(outputs[1].level, 0x80);
+
+	lightlevel_record(rec, kDimmable, 0, 0x8001);
+	zassert_equal(decoder.HandleLightlevel(rec, sizeof(rec)), 0);
+	zassert_equal(output_count, 3);
+	zassert_false(outputs[2].on);
+}
+
 /* Light-level characteristic */
 
 ZTEST(plejd_state, test_lightlevel_rejects_bad_lengths)

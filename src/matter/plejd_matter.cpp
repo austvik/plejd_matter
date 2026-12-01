@@ -115,9 +115,6 @@ CHIP_ERROR AddMappedDevices()
 		char nodeLabel[Nrf::MatterBridgedDevice::kNodeLabelSize]{};
 		std::snprintf(uniqueId, sizeof(uniqueId), "plejd-%02X", entry->address);
 		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", entry->name);
-		LOG_INF("Adding Plejd endpoint %u for %s (address %u)",
-			entry->endpoint_id, nodeLabel, entry->address);
-
 		Nrf::MatterBridgedDevice *device = nullptr;
 		Nrf::BridgedDeviceDataProvider *provider = nullptr;
 		bool deviceReady = false;
@@ -200,8 +197,6 @@ CHIP_ERROR AddMappedDevices()
 			sThermostatProviders[entry->address] =
 				static_cast<PlejdThermostatProvider *>(provider);
 			sThermostatProviders[entry->address]->SetReachable(false);
-			LOG_INF("Added thermostat Matter endpoint for %s (Plejd address %u)",
-				nodeLabel, entry->address);
 		} else {
 			if (dimmable) {
 				emberAfLevelControlClusterServerInitCallback(
@@ -214,11 +209,11 @@ CHIP_ERROR AddMappedDevices()
 			sProviders[entry->address] =
 				static_cast<PlejdOnOffProvider *>(provider);
 			sProviders[entry->address]->SetReachable(false);
-			LOG_INF("Added %s Matter light endpoint for %s (Plejd address %u)",
-				tunableWhite ? "tunable-white" :
-				dimmable ? "dimmable" : "on/off",
-				nodeLabel, entry->address);
 		}
+		LOG_INF("Added Matter endpoint %u (index=%u) for %s: %s, Plejd address %u",
+			entry->endpoint_id, pairIndexes[0], nodeLabel,
+			thermostat ? "thermostat" : tunableWhite ? "tunable-white light" :
+			dimmable ? "dimmable light" : "on/off light", entry->address);
 	}
 
 	for (size_t i = 0; i < sceneCount; ++i) {
@@ -234,9 +229,6 @@ CHIP_ERROR AddMappedDevices()
 		char nodeLabel[Nrf::MatterBridgedDevice::kNodeLabelSize]{};
 		std::snprintf(uniqueId, sizeof(uniqueId), "%.31s", scene->id);
 		std::snprintf(nodeLabel, sizeof(nodeLabel), "%s", scene->name);
-		LOG_INF("Adding Plejd scene endpoint %u for %s (scene %u)",
-			scene->endpoint_id, nodeLabel, scene->index);
-
 		auto *sceneDevice = chip::Platform::New<PlejdSceneDevice>(
 			uniqueId, nodeLabel);
 		auto *sceneProvider =
@@ -264,8 +256,8 @@ CHIP_ERROR AddMappedDevices()
 
 		sSceneProviders[scene->index] = sceneProvider;
 		sSceneProviders[scene->index]->SetReachable(false);
-		LOG_INF("Added Matter scene endpoint for %s (Plejd scene %u)",
-			nodeLabel, scene->index);
+		LOG_INF("Added Matter endpoint %u (index=%u) for %s: Plejd scene %u",
+			scene->endpoint_id, pairIndexes[0], nodeLabel, scene->index);
 	}
 
 	return CHIP_NO_ERROR;

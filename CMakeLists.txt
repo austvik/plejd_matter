@@ -56,6 +56,38 @@ else()
 	endif()
 endif()
 
+set(PLEJD_NRF_LOG_PATCH
+	"${CMAKE_CURRENT_SOURCE_DIR}/patches/nrf-matter-bridge-logging.patch")
+execute_process(
+	COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+		apply --check "${PLEJD_NRF_LOG_PATCH}"
+	RESULT_VARIABLE PLEJD_NRF_LOG_PATCH_CHECK_RESULT
+	ERROR_QUIET
+)
+if(PLEJD_NRF_LOG_PATCH_CHECK_RESULT EQUAL 0)
+	execute_process(
+		COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+			apply "${PLEJD_NRF_LOG_PATCH}"
+		RESULT_VARIABLE PLEJD_NRF_LOG_PATCH_RESULT
+		ERROR_VARIABLE PLEJD_NRF_LOG_PATCH_ERROR
+	)
+	if(NOT PLEJD_NRF_LOG_PATCH_RESULT EQUAL 0)
+		message(FATAL_ERROR
+			"Could not apply the Matter bridge logging patch: ${PLEJD_NRF_LOG_PATCH_ERROR}")
+	endif()
+else()
+	execute_process(
+		COMMAND "${PLEJD_GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}/nrf"
+			apply --reverse --check "${PLEJD_NRF_LOG_PATCH}"
+		RESULT_VARIABLE PLEJD_NRF_LOG_PATCH_REVERSE_CHECK_RESULT
+		ERROR_QUIET
+	)
+	if(NOT PLEJD_NRF_LOG_PATCH_REVERSE_CHECK_RESULT EQUAL 0)
+		message(FATAL_ERROR
+			"The NCS submodule does not match the Matter bridge logging patch.")
+	endif()
+endif()
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 

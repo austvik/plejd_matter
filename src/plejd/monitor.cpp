@@ -418,6 +418,11 @@ void Plejd::Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
 		LOG_INF("Plejd thermostat mode write completed: address %u mode=%u",
 			active_control_request.address,
 			active_control_request.thermostat_mode);
+	} else if (active_control_request.kind == ControlKind::kOutputWithLevel) {
+		LOG_DBG("Plejd output control write completed: address %u on %u "
+			"level %u (set_level 1)",
+			active_control_request.address, active_control_request.on,
+			active_control_request.level);
 	} else {
 		LOG_INF("Plejd output control write completed: address %u on %u "
 			"level %u (set_level %u)",
