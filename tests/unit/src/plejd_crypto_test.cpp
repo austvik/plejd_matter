@@ -4,7 +4,7 @@
 #include <psa/crypto.h>
 #include <zephyr/ztest.h>
 
-#include "plejd_crypto.h"
+#include "plejd/crypto.h"
 
 extern "C" {
 void test_crypto_forget_key(void);
@@ -79,7 +79,7 @@ static void before(void *unused)
 	short_keystream = false;
 	fail_encrypt = false;
 	test_crypto_forget_key();
-	zassert_equal(plejd_crypto_init(), 0);
+	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
 }
 
 ZTEST_SUITE(plejd_crypto, NULL, setup, before, NULL, NULL);
@@ -89,7 +89,7 @@ ZTEST(plejd_crypto, test_init_fails_when_key_import_fails)
 	test_crypto_forget_key();
 	fail_import = true;
 
-	zassert_equal(plejd_crypto_init(), -EIO);
+	zassert_equal(Plejd::Crypto::Instance().Init(), -EIO);
 }
 
 ZTEST(plejd_crypto, test_decrypts_with_known_keystream)
@@ -107,7 +107,7 @@ ZTEST(plejd_crypto, test_decrypts_with_known_keystream)
 		cipher[i] = plain[i] ^ keystream[i];
 	}
 
-	zassert_equal(plejd_crypt_lastdata(&addr, cipher, sizeof(cipher), output), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, cipher, sizeof(cipher), output), 0);
 	zassert_mem_equal(output, plain, sizeof(plain));
 }
 
@@ -118,9 +118,9 @@ ZTEST(plejd_crypto, test_encrypting_twice_returns_the_input)
 	uint8_t once[10];
 	uint8_t twice[10];
 
-	zassert_equal(plejd_crypt_lastdata(&addr, input, sizeof(input), once), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, input, sizeof(input), once), 0);
 	zassert_not_equal(memcmp(once, input, sizeof(input)), 0);
-	zassert_equal(plejd_crypt_lastdata(&addr, once, sizeof(once), twice), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, once, sizeof(once), twice), 0);
 	zassert_mem_equal(twice, input, sizeof(input));
 }
 
@@ -130,7 +130,7 @@ ZTEST(plejd_crypto, test_keystream_repeats_after_16_bytes)
 	uint8_t zeros[40] = {};
 	uint8_t output[40];
 
-	zassert_equal(plejd_crypt_lastdata(&addr, zeros, sizeof(zeros), output), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, zeros, sizeof(zeros), output), 0);
 	for (size_t i = 0; i < sizeof(output); i++) {
 		zassert_equal(output[i], keystream[i % 16], "byte %zu", i);
 	}
@@ -142,7 +142,7 @@ ZTEST(plejd_crypto, test_short_input_uses_start_of_keystream)
 	uint8_t zeros[3] = {};
 	uint8_t output[3];
 
-	zassert_equal(plejd_crypt_lastdata(&addr, zeros, sizeof(zeros), output), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, zeros, sizeof(zeros), output), 0);
 	zassert_mem_equal(output, keystream, sizeof(output));
 }
 
@@ -152,7 +152,7 @@ ZTEST(plejd_crypto, test_zero_length_writes_nothing)
 	uint8_t input[1] = {0};
 	uint8_t output[1] = {0x55};
 
-	zassert_equal(plejd_crypt_lastdata(&addr, input, 0, output), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, input, 0, output), 0);
 	zassert_equal(output[0], 0x55);
 }
 
@@ -161,7 +161,7 @@ ZTEST(plejd_crypto, test_in_place_decryption_works)
 	const bt_addr_le_t addr = make_addr();
 	uint8_t data[16] = {};
 
-	zassert_equal(plejd_crypt_lastdata(&addr, data, sizeof(data), data), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, data, sizeof(data), data), 0);
 	zassert_mem_equal(data, keystream, sizeof(data));
 }
 
@@ -174,8 +174,8 @@ ZTEST(plejd_crypto, test_keystream_depends_on_the_address)
 	uint8_t b[16];
 
 	other.a.val[0] ^= 0xff;
-	zassert_equal(plejd_crypt_lastdata(&addr, zeros, sizeof(zeros), a), 0);
-	zassert_equal(plejd_crypt_lastdata(&other, zeros, sizeof(zeros), b), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, zeros, sizeof(zeros), a), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&other, zeros, sizeof(zeros), b), 0);
 	zassert_not_equal(memcmp(a, b, sizeof(a)), 0);
 }
 
@@ -185,9 +185,9 @@ ZTEST(plejd_crypto, test_rejects_null_arguments)
 	uint8_t input[4] = {};
 	uint8_t output[4];
 
-	zassert_equal(plejd_crypt_lastdata(NULL, input, sizeof(input), output), -EINVAL);
-	zassert_equal(plejd_crypt_lastdata(&addr, NULL, sizeof(input), output), -EINVAL);
-	zassert_equal(plejd_crypt_lastdata(&addr, input, sizeof(input), NULL), -EINVAL);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(NULL, input, sizeof(input), output), -EINVAL);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, NULL, sizeof(input), output), -EINVAL);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, input, sizeof(input), NULL), -EINVAL);
 }
 
 ZTEST(plejd_crypto, test_fails_when_key_is_not_loaded)
@@ -198,27 +198,31 @@ ZTEST(plejd_crypto, test_fails_when_key_is_not_loaded)
 
 	test_crypto_forget_key();
 
-	zassert_equal(plejd_crypt_lastdata(&addr, input, sizeof(input), output), -EIO);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, input, sizeof(input), output), -EIO);
 }
 
 ZTEST(plejd_crypto, test_fails_when_encryption_fails)
 {
 	const bt_addr_le_t addr = make_addr();
 	uint8_t input[4] = {};
-	uint8_t output[4];
+	uint8_t output[4] = { 0x55, 0x55, 0x55, 0x55 };
+	const uint8_t expected[4] = { 0x55, 0x55, 0x55, 0x55 };
 
 	fail_encrypt = true;
 
-	zassert_equal(plejd_crypt_lastdata(&addr, input, sizeof(input), output), -EIO);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, input, sizeof(input), output), -EIO);
+	zassert_mem_equal(output, expected, sizeof(output));
 }
 
 ZTEST(plejd_crypto, test_fails_when_keystream_is_short)
 {
 	const bt_addr_le_t addr = make_addr();
 	uint8_t input[4] = {};
-	uint8_t output[4];
+	uint8_t output[4] = { 0x55, 0x55, 0x55, 0x55 };
+	const uint8_t expected[4] = { 0x55, 0x55, 0x55, 0x55 };
 
 	short_keystream = true;
 
-	zassert_equal(plejd_crypt_lastdata(&addr, input, sizeof(input), output), -EIO);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&addr, input, sizeof(input), output), -EIO);
+	zassert_mem_equal(output, expected, sizeof(output));
 }

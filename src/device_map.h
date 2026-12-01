@@ -3,11 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+namespace Plejd::DeviceMap {
 
-struct plejd_device_map_entry {
+struct Device {
 	uint8_t address;
 	const char *name;
 	const char *room;
@@ -21,28 +19,24 @@ struct plejd_device_map_entry {
 	uint16_t endpoint_id;
 };
 
-struct plejd_scene_map_entry {
+struct Scene {
 	uint8_t index;
 	const char *id;
 	const char *name;
 	uint16_t endpoint_id;
 };
 
-struct plejd_scene_button_map_entry {
+struct SceneButton {
 	uint8_t address;
 	uint8_t button;
 	uint8_t scene_index;
 };
 
-size_t plejd_device_map_count(void);
-const struct plejd_device_map_entry *plejd_device_map_at(size_t index);
-const struct plejd_device_map_entry *plejd_device_map_find(uint8_t address);
-size_t plejd_scene_map_count(void);
-const struct plejd_scene_map_entry *plejd_scene_map_at(size_t index);
-const struct plejd_scene_map_entry *plejd_scene_map_find(uint8_t scene_index);
-const struct plejd_scene_button_map_entry *
-plejd_scene_button_map_find(uint8_t address, uint8_t button);
-
-#ifdef __cplusplus
-}
-#endif
+size_t DeviceCount();
+const Device *DeviceAt(size_t index);
+const Device *FindDevice(uint8_t address);
+size_t SceneCount();
+const Scene *SceneAt(size_t index);
+const Scene *FindScene(uint8_t scene_index);
+const SceneButton *FindSceneButton(uint8_t address, uint8_t button);
+} // namespace Plejd::DeviceMap

@@ -5,9 +5,9 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "plejd.h"
-#include "plejd_crypto.h"
+#include "plejd/crypto.h"
 #include "watchdog.h"
 
 LOG_MODULE_REGISTER(plejd_gateway, LOG_LEVEL_INF);
@@ -22,11 +22,11 @@ int main(void)
 		LOG_ERR("PSA Crypto initialization failed: %d", psa_err);
 		return -EIO;
 	}
-	if (plejd_crypto_init()) {
+	if (Plejd::Crypto::Instance().Init()) {
 		return -EIO;
 	}
 
-	int err = plejd_watchdog_start();
+	int err = Plejd::Watchdog::Instance().Start();
 	if (err) {
 		LOG_ERR("Watchdog start failed: %d", err);
 		return err;

@@ -40,7 +40,7 @@ public:
 			memset(mDataVersion, 0,
 				    sizeof(chip::DataVersion) * mDataVersionSize);
 		}
-		mHeatingSetpointCenti = plejd_bridge_initial_setpoint(
+		mHeatingSetpointCenti = Plejd::Bridge::InitialSetpoint(
 			mMinSetpointCenti, mMaxSetpointCenti);
 	}
 
@@ -166,7 +166,7 @@ public:
 		    buffer != nullptr && size == sizeof(mHeatingSetpointCenti)) {
 			int16_t setpointCenti;
 			memcpy(&setpointCenti, buffer, sizeof(setpointCenti));
-			if (!plejd_bridge_setpoint_in_range(setpointCenti, mMinSetpointCenti,
+			if (!Plejd::Bridge::SetpointInRange(setpointCenti, mMinSetpointCenti,
 							    mMaxSetpointCenti)) {
 				return CHIP_ERROR_INVALID_ARGUMENT;
 			}

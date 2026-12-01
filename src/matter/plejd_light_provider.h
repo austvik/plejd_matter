@@ -44,7 +44,7 @@ public:
 				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 			}
 			const uint8_t matterLevel = *buffer;
-			const uint8_t plejdLevel = plejd_bridge_matter_level_to_plejd(matterLevel);
+			const uint8_t plejdLevel = Plejd::Bridge::MatterLevelToPlejd(matterLevel);
 			LOG_INF("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
 				mAddress, mOnOff, matterLevel, plejdLevel);
 			return MapMonitorError(plejd_monitor_write_output(

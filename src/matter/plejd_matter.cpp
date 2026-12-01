@@ -21,7 +21,7 @@
 #include "bridge_manager.h"
 #include "clusters/identify.h"
 #include "device_map.h"
-#include "discovery.h"
+#include "plejd/discovery.h"
 #include "monitor.h"
 #include "plejd_bridge.h"
 #include "watchdog.h"
@@ -75,12 +75,12 @@ void ScenePulseResetHandler(struct k_work *work)
 
 CHIP_ERROR AddMappedDevices()
 {
-	const size_t deviceCount = plejd_device_map_count();
-	const size_t sceneCount = plejd_scene_map_count();
+	const size_t deviceCount = Plejd::DeviceMap::DeviceCount();
+	const size_t sceneCount = Plejd::DeviceMap::SceneCount();
 	LOG_INF("Preparing %u Plejd outputs and %u scenes",
 		static_cast<unsigned int>(deviceCount),
 		static_cast<unsigned int>(sceneCount));
-	if (!plejd_bridge_counts_fit(deviceCount, sceneCount,
+	if (!Plejd::Bridge::CountsFit(deviceCount, sceneCount,
 				     Nrf::BridgeManager::kMaxBridgedDevices)) {
 		LOG_ERR("Mapped Plejd endpoint count exceeds the bridge limit");
 		return CHIP_ERROR_INVALID_ARGUMENT;
@@ -89,13 +89,13 @@ CHIP_ERROR AddMappedDevices()
 	uint8_t nextPairIndex = 0;
 	uint16_t lastEndpointId = 2;
 	for (size_t i = 0; i < deviceCount; ++i) {
-		const auto *entry = plejd_device_map_at(i);
-		if (plejd_bridge_validate_device(
+		const auto *entry = Plejd::DeviceMap::DeviceAt(i);
+		if (Plejd::Bridge::ValidateDevice(
 			    entry, lastEndpointId,
 			    entry != nullptr &&
 				    (sProviders[entry->address] != nullptr ||
 				     sThermostatProviders[entry->address] != nullptr)) !=
-		    PLEJD_BRIDGE_OK) {
+		    Plejd::Bridge::Error::Ok) {
 			LOG_ERR("Invalid Plejd output mapping at map index %u",
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;
@@ -215,12 +215,12 @@ CHIP_ERROR AddMappedDevices()
 	}
 
 	for (size_t i = 0; i < sceneCount; ++i) {
-		const auto *scene = plejd_scene_map_at(i);
-		if (plejd_bridge_validate_scene(
+		const auto *scene = Plejd::DeviceMap::SceneAt(i);
+		if (Plejd::Bridge::ValidateScene(
 			    scene, lastEndpointId,
 			    scene != nullptr &&
 				    sSceneProviders[scene->index] != nullptr) !=
-		    PLEJD_BRIDGE_OK) {
+		    Plejd::Bridge::Error::Ok) {
 			LOG_ERR("Invalid or duplicate Plejd scene mapping at index %u",
 				static_cast<unsigned int>(i));
 			return CHIP_ERROR_INVALID_ARGUMENT;
@@ -280,7 +280,7 @@ int StartPlejdDiscoveryWhenReady()
 	}
 
 	LOG_INF("Starting Plejd discovery");
-	const int err = plejd_discovery_start();
+	const int err = Plejd::Discovery::Instance().Start();
 	if (err != 0) {
 		LOG_ERR("Plejd discovery could not start after Matter BLE advertising: %d", err);
 		return err;
@@ -320,7 +320,8 @@ CHIP_ERROR PostServerInit()
 		return CHIP_ERROR_INTERNAL;
 	}
 
-	plejdErr = plejd_discovery_init(plejd_monitor_connected, plejd_monitor_disconnected);
+	plejdErr = Plejd::Discovery::Instance().Init(plejd_monitor_connected,
+						    plejd_monitor_disconnected);
 	if (plejdErr != 0) {
 		LOG_ERR("Plejd discovery initialization failed: %d", plejdErr);
 		return CHIP_ERROR_INTERNAL;
@@ -367,7 +368,7 @@ extern "C" int plejd_matter_start(void)
 extern "C" void plejd_matter_heartbeat(void)
 {
 	CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
-		[](intptr_t) { plejd_watchdog_matter_alive(); }, 0);
+		[](intptr_t) { Plejd::Watchdog::Instance().MatterAlive(); }, 0);
 	if (err != CHIP_NO_ERROR) {
 		LOG_WRN("Matter heartbeat scheduling failed: %" CHIP_ERROR_FORMAT, err.Format());
 	}

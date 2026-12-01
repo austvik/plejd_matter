@@ -25,18 +25,18 @@ using namespace chip::app::Clusters;
 
 inline CHIP_ERROR MapMonitorError(int error)
 {
-	switch (plejd_bridge_map_monitor_error(error)) {
-	case PLEJD_BRIDGE_OK:
+	switch (Plejd::Bridge::MapMonitorError(error)) {
+	case Plejd::Bridge::Error::Ok:
 		return CHIP_NO_ERROR;
-	case PLEJD_BRIDGE_ERR_INCORRECT_STATE:
+	case Plejd::Bridge::Error::IncorrectState:
 		return CHIP_ERROR_INCORRECT_STATE;
-	case PLEJD_BRIDGE_ERR_UNSUPPORTED:
+	case Plejd::Bridge::Error::Unsupported:
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
-	case PLEJD_BRIDGE_ERR_NOT_FOUND:
+	case Plejd::Bridge::Error::NotFound:
 		return CHIP_ERROR_NOT_FOUND;
-	case PLEJD_BRIDGE_ERR_NO_MEMORY:
+	case Plejd::Bridge::Error::NoMemory:
 		return CHIP_ERROR_NO_MEMORY;
-	case PLEJD_BRIDGE_ERR_INVALID_ARGUMENT:
+	case Plejd::Bridge::Error::InvalidArgument:
 		return CHIP_ERROR_INVALID_ARGUMENT;
 	default:
 		return CHIP_ERROR_INTERNAL;

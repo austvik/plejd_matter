@@ -26,11 +26,3 @@
 #define PLEJD_CMD_TYPE_READ 0x02
 #define PLEJD_CMD_TYPE_WRITE 0x00
 #define PLEJD_DOUBLE_CLICK_WINDOW_MS 500
-
-extern struct bt_uuid_128 plejd_service_uuid;
-extern struct bt_uuid_128 plejd_lightlevel_uuid;
-extern struct bt_uuid_128 plejd_data_uuid;
-extern struct bt_uuid_128 plejd_lastdata_uuid;
-extern struct bt_uuid_128 plejd_auth_uuid;
-extern struct bt_uuid_128 plejd_ping_uuid;
-extern struct bt_uuid_16 plejd_ccc_uuid;

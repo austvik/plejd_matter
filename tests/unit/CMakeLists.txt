@@ -36,22 +36,24 @@ target_sources(app PRIVATE
 	src/color_temperature_test.cpp
 	src/device_map_test.cpp
 	src/discovery_test.cpp
-	src/discovery_access.c
+	src/discovery_access.cpp
 	src/plejd_bridge_test.cpp
 	src/plejd_crypto_test.cpp
-	src/plejd_crypto_access.c
+	src/plejd_crypto_access.cpp
 	src/monitor_test.cpp
-	src/monitor_access.c
+	src/monitor_access.cpp
 	src/plejd_state_test.cpp
-	src/plejd_state_access.c
 	src/watchdog_test.cpp
-	src/watchdog_access.c
+	src/watchdog_access.cpp
+	src/watchdog_device.c
 	src/thermostat_test.cpp
-	${PLEJD_SRC}/auth.c
-	${PLEJD_SRC}/device_map.c
-	${PLEJD_SRC}/plejd_bridge.c
-	${PLEJD_SRC}/plejd_thermostat.c
-	${PLEJD_SRC}/plejd_uuids.c
+	${PLEJD_SRC}/plejd/auth.cpp
+	${PLEJD_SRC}/device_map.cpp
+	${PLEJD_SRC}/matter/plejd_bridge.cpp
+	${PLEJD_SRC}/plejd/crypto.cpp
+	${PLEJD_SRC}/plejd/plejd_state.cpp
+	${PLEJD_SRC}/plejd/plejd_thermostat.cpp
+	${PLEJD_SRC}/plejd/uuids.cpp
 )
 
 # Lets tests force PSA calls to fail.

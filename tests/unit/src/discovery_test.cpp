@@ -8,7 +8,6 @@
 #include <zephyr/ztest.h>
 
 extern "C" {
-#include "discovery.h"
 #include "plejd.h"
 
 void test_discovery_reset(void);
@@ -16,7 +15,32 @@ void test_conn_connected(struct bt_conn *conn, uint8_t err);
 void test_conn_disconnected(struct bt_conn *conn, uint8_t reason);
 }
 
+#include "plejd/discovery.h"
+#include "plejd/uuids.h"
+
 #define MAX_DEVICES 64
+
+ZTEST(discovery, test_protocol_uuids)
+{
+	const bt_uuid_128 *uuids[] = {
+		&Plejd::Uuids::kService, &Plejd::Uuids::kLightlevel,
+		&Plejd::Uuids::kData, &Plejd::Uuids::kLastdata,
+		&Plejd::Uuids::kAuth, &Plejd::Uuids::kPing,
+	};
+	const uint8_t ids[] = { 0x01, 0x03, 0x04, 0x05, 0x09, 0x0a };
+	uint8_t expected[] = {
+		0xb5, 0x91, 0x73, 0x95, 0x0c, 0x04, 0x45, 0xbe,
+		0x26, 0x47, 0x85, 0x60, 0x00, 0x00, 0xba, 0x31,
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(uuids); ++i) {
+		expected[12] = ids[i];
+		zassert_equal(uuids[i]->uuid.type, BT_UUID_TYPE_128);
+		zassert_mem_equal(uuids[i]->val, expected, sizeof(expected));
+	}
+	zassert_equal(Plejd::Uuids::kCcc.uuid.type, BT_UUID_TYPE_16);
+	zassert_equal(Plejd::Uuids::kCcc.val, 0x2902);
+}
 
 static struct bt_conn *const fake_conn = reinterpret_cast<struct bt_conn *>(0x1000);
 static struct bt_conn *const other_conn = reinterpret_cast<struct bt_conn *>(0x2000);
@@ -34,6 +58,9 @@ static struct {
 	int disconnect_result;
 	int discover_result;
 	bt_le_scan_cb_t *scan_cb;
+	struct bt_le_scan_param scan_params;
+	struct bt_conn_le_create_param create_params;
+	struct bt_le_conn_param conn_params;
 	bt_addr_le_t created_addr;
 	struct bt_gatt_discover_params *discover;
 	struct bt_uuid_128 discover_uuid;
@@ -42,16 +69,15 @@ static struct {
 
 static struct {
 	int ready_calls;
-	struct plejd_gatt_handles handles;
+	Plejd::GattHandles handles;
 	int disconnected_calls;
 	uint8_t reason;
 } cb;
 
 extern "C" int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb_fn)
 {
-	ARG_UNUSED(param);
-
 	bt.scan_start_calls++;
+	bt.scan_params = *param;
 	bt.scan_cb = cb_fn;
 	return bt.scan_start_result;
 }
@@ -65,10 +91,9 @@ extern "C" int bt_le_scan_stop(void)
 extern "C" int bt_conn_le_create(const bt_addr_le_t *peer, const struct bt_conn_le_create_param *cp,
 				 const struct bt_le_conn_param *p, struct bt_conn **conn)
 {
-	ARG_UNUSED(cp);
-	ARG_UNUSED(p);
-
 	bt.create_calls++;
+	bt.create_params = *cp;
+	bt.conn_params = *p;
 	bt.created_addr = *peer;
 	if (bt.create_result) {
 		return bt.create_result;
@@ -155,7 +180,7 @@ extern "C" struct bt_addr_le_tmp_str bt_addr_le_tmp_str(const bt_addr_le_t *addr
 	return str;
 }
 
-static void on_ready(struct bt_conn *conn, const struct plejd_gatt_handles *handles)
+static void on_ready(struct bt_conn *conn, const Plejd::GattHandles *handles)
 {
 	ARG_UNUSED(conn);
 
@@ -211,8 +236,8 @@ static void advertise(uint16_t id, uint8_t ad_type, uint8_t name_type, const cha
 
 static void start_scanning(void)
 {
-	zassert_equal(plejd_discovery_init(on_ready, on_disconnected), 0);
-	zassert_equal(plejd_discovery_start(), 0);
+	zassert_equal(Plejd::Discovery::Instance().Init(on_ready, on_disconnected), 0);
+	zassert_equal(Plejd::Discovery::Instance().Start(), 0);
 	zassert_equal(bt.scan_start_calls, 1);
 }
 
@@ -256,9 +281,9 @@ static void end_discovery(void)
 
 ZTEST(discovery, test_init_and_start_validate_state)
 {
-	zassert_equal(plejd_discovery_init(NULL, on_disconnected), -EINVAL);
-	zassert_equal(plejd_discovery_init(on_ready, NULL), -EINVAL);
-	zassert_equal(plejd_discovery_start(), -EINVAL);
+	zassert_equal(Plejd::Discovery::Instance().Init(NULL, on_disconnected), -EINVAL);
+	zassert_equal(Plejd::Discovery::Instance().Init(on_ready, NULL), -EINVAL);
+	zassert_equal(Plejd::Discovery::Instance().Start(), -EINVAL);
 	zassert_equal(bt.scan_start_calls, 0);
 
 	start_scanning();
@@ -267,9 +292,34 @@ ZTEST(discovery, test_init_and_start_validate_state)
 ZTEST(discovery, test_scan_start_failure_is_not_fatal)
 {
 	bt.scan_start_result = -EIO;
-	zassert_equal(plejd_discovery_init(on_ready, on_disconnected), 0);
-	zassert_equal(plejd_discovery_start(), 0);
+	zassert_equal(Plejd::Discovery::Instance().Init(on_ready, on_disconnected), 0);
+	zassert_equal(Plejd::Discovery::Instance().Start(), 0);
 	zassert_equal(bt.scan_start_calls, 1);
+}
+
+ZTEST(discovery, test_scan_and_connection_parameters_match_zephyr_defaults)
+{
+	start_scanning();
+	zassert_equal(bt.scan_params.type, BT_LE_SCAN_TYPE_ACTIVE);
+	zassert_equal(bt.scan_params.options, BT_LE_SCAN_OPT_FILTER_DUPLICATE);
+	zassert_equal(bt.scan_params.interval, BT_GAP_SCAN_FAST_INTERVAL);
+	zassert_equal(bt.scan_params.window, BT_GAP_SCAN_FAST_WINDOW);
+	zassert_equal(bt.scan_params.timeout, 0);
+	zassert_equal(bt.scan_params.interval_coded, 0);
+	zassert_equal(bt.scan_params.window_coded, 0);
+
+	advertise(1, BT_GAP_ADV_TYPE_ADV_IND, BT_DATA_NAME_COMPLETE, "P mesh");
+	zassert_equal(bt.create_calls, 1);
+	zassert_equal(bt.create_params.options, BT_CONN_LE_OPT_NONE);
+	zassert_equal(bt.create_params.interval, BT_GAP_SCAN_FAST_INTERVAL);
+	zassert_equal(bt.create_params.window, BT_GAP_SCAN_FAST_INTERVAL);
+	zassert_equal(bt.create_params.interval_coded, 0);
+	zassert_equal(bt.create_params.window_coded, 0);
+	zassert_equal(bt.create_params.timeout, 0);
+	zassert_equal(bt.conn_params.interval_min, BT_GAP_INIT_CONN_INT_MIN);
+	zassert_equal(bt.conn_params.interval_max, BT_GAP_INIT_CONN_INT_MAX);
+	zassert_equal(bt.conn_params.latency, 0);
+	zassert_equal(bt.conn_params.timeout, BT_GAP_MS_TO_CONN_TIMEOUT(4000));
 }
 
 ZTEST(discovery, test_only_plejd_named_devices_are_probed)
@@ -382,7 +432,7 @@ ZTEST(discovery, test_connected_starts_service_discovery)
 {
 	connect_device();
 	zassert_equal(bt.discover->type, BT_GATT_DISCOVER_PRIMARY);
-	zassert_equal(bt_uuid_cmp(&bt.discover_uuid.uuid, &plejd_service_uuid.uuid), 0);
+	zassert_equal(bt_uuid_cmp(&bt.discover_uuid.uuid, &Plejd::Uuids::kService.uuid), 0);
 	zassert_equal(bt.discover->start_handle, BT_ATT_FIRST_ATTRIBUTE_HANDLE);
 	zassert_equal(bt.discover->end_handle, BT_ATT_LAST_ATTRIBUTE_HANDLE);
 }
@@ -425,11 +475,11 @@ ZTEST(discovery, test_full_discovery_reports_all_handles)
 	zassert_equal(bt.discover->start_handle, 0x11);
 	zassert_equal(bt.discover->end_handle, 0x40);
 
-	zassert_equal(report_characteristic(&plejd_lightlevel_uuid, 0x12), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_data_uuid, 0x14), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_lastdata_uuid, 0x16), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_auth_uuid, 0x18), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_ping_uuid, 0x1a), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLightlevel, 0x12), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kData, 0x14), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLastdata, 0x16), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kAuth, 0x18), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kPing, 0x1a), BT_GATT_ITER_CONTINUE);
 	zassert_equal(cb.ready_calls, 0);
 	end_discovery();
 
@@ -453,11 +503,11 @@ ZTEST(discovery, test_unrelated_characteristics_are_ignored)
 	connect_device();
 	report_service();
 	zassert_equal(report_characteristic(&unrelated, 0x13), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_lightlevel_uuid, 0x12), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_data_uuid, 0x14), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_lastdata_uuid, 0x16), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_auth_uuid, 0x18), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_ping_uuid, 0x1a), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLightlevel, 0x12), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kData, 0x14), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLastdata, 0x16), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kAuth, 0x18), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kPing, 0x1a), BT_GATT_ITER_CONTINUE);
 	end_discovery();
 
 	zassert_equal(cb.ready_calls, 1);
@@ -466,8 +516,8 @@ ZTEST(discovery, test_unrelated_characteristics_are_ignored)
 ZTEST(discovery, test_each_missing_characteristic_disconnects)
 {
 	const struct bt_uuid_128 *all[] = {
-		&plejd_lightlevel_uuid, &plejd_data_uuid, &plejd_lastdata_uuid,
-		&plejd_auth_uuid,	&plejd_ping_uuid,
+		&Plejd::Uuids::kLightlevel, &Plejd::Uuids::kData, &Plejd::Uuids::kLastdata,
+		&Plejd::Uuids::kAuth,	&Plejd::Uuids::kPing,
 	};
 
 	for (size_t missing = 0; missing < ARRAY_SIZE(all); missing++) {
@@ -542,17 +592,17 @@ ZTEST(discovery, test_disconnect_of_other_peer_is_ignored)
 ZTEST(discovery, test_explicit_disconnect)
 {
 	connect_device();
-	plejd_discovery_disconnect(NULL);
-	plejd_discovery_disconnect(other_conn);
+	Plejd::Discovery::Instance().Disconnect(NULL);
+	Plejd::Discovery::Instance().Disconnect(other_conn);
 	zassert_equal(bt.disconnect_calls, 0);
 
-	plejd_discovery_disconnect(fake_conn);
+	Plejd::Discovery::Instance().Disconnect(fake_conn);
 	zassert_equal(bt.disconnect_calls, 1);
 
 	/* Already-disconnected errors are expected and must not break anything. */
 	bt.disconnect_result = -ENOTCONN;
-	plejd_discovery_disconnect(fake_conn);
+	Plejd::Discovery::Instance().Disconnect(fake_conn);
 	bt.disconnect_result = -EIO;
-	plejd_discovery_disconnect(fake_conn);
+	Plejd::Discovery::Instance().Disconnect(fake_conn);
 	zassert_equal(bt.disconnect_calls, 3);
 }

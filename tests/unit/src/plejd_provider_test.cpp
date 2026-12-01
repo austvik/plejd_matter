@@ -6,7 +6,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/ztest.h>
 
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "matter_fakes.h"
 #include "monitor.h"
 
@@ -26,11 +26,11 @@ static void fake_update_scene(uint8_t, bool);
 #define plejd_monitor_activate_scene fake_activate_scene
 #define plejd_matter_update_scene fake_update_scene
 
-#include "plejd_light_provider.h"
-#include "plejd_scene_provider.h"
-#include "plejd_thermostat_provider.h"
-#include "plejd_matter_updates.h"
-#include "plejd_thermostat_handler.h"
+#include "matter/plejd_light_provider.h"
+#include "matter/plejd_scene_provider.h"
+#include "matter/plejd_thermostat_provider.h"
+#include "matter/plejd_matter_updates.h"
+#include "matter/plejd_thermostat_handler.h"
 
 #undef plejd_monitor_write_output
 #undef plejd_monitor_write_color_temperature

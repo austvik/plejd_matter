@@ -8,15 +8,16 @@
 #include <zephyr/ztest.h>
 
 extern "C" {
-#include "auth.h"
-#include "matter_bridge.h"
-#include "monitor.h"
+#include "matter/matter_bridge.h"
 #include "plejd.h"
-#include "plejd_crypto.h"
 
 void test_monitor_reset(void);
 void test_crypto_forget_key(void);
 }
+
+#include "plejd/auth.h"
+#include "plejd/crypto.h"
+#include "monitor.h"
 
 namespace {
 
@@ -74,7 +75,7 @@ struct {
 	int auth_start_result;
 	uint16_t auth_handle;
 	uint16_t ping_handle;
-	plejd_auth_complete_cb auth_complete;
+	Plejd::Auth::CompleteCallback auth_complete;
 	int auth_cancel_count;
 	int reachable_calls;
 	bool reachable;
@@ -99,7 +100,7 @@ void before(void *)
 	memset(&fake, 0, sizeof(fake));
 	test_monitor_reset();
 	test_crypto_forget_key();
-	zassert_equal(plejd_crypto_init(), 0);
+	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
 }
 
 void run_work()
@@ -107,9 +108,9 @@ void run_work()
 	k_msleep(10);
 }
 
-struct plejd_gatt_handles handles()
+Plejd::GattHandles handles()
 {
-	struct plejd_gatt_handles h = {};
+	Plejd::GattHandles h = {};
 
 	h.service_end = kServiceEnd;
 	h.lightlevel = kLightlevelHandle;
@@ -123,7 +124,7 @@ struct plejd_gatt_handles handles()
 /* XOR keystream: encrypting twice yields the original bytes. */
 void crypt(const uint8_t *in, size_t length, uint8_t *out)
 {
-	zassert_equal(plejd_crypt_lastdata(&peer, in, length, out), 0);
+	zassert_equal(Plejd::Crypto::Instance().CryptLastdata(&peer, in, length, out), 0);
 }
 
 /* Decrypts the n-th write the monitor made to the data characteristic. */
@@ -154,7 +155,7 @@ void complete_write(int index, uint8_t err = 0)
 /* Walks through connect, auth and the light-level subscription. */
 void bring_up_monitor()
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	plejd_monitor_connected(conn, &h);
@@ -255,7 +256,7 @@ void monitor_fake_discovery_disconnect(struct bt_conn *c)
 
 int monitor_fake_auth_start(struct bt_conn *c, uint16_t auth_handle,
 			    uint16_t ping_handle,
-			    plejd_auth_complete_cb complete)
+			    Plejd::Auth::CompleteCallback complete)
 {
 	ARG_UNUSED(c);
 
@@ -303,7 +304,7 @@ ZTEST_SUITE(monitor, NULL, setup, before, NULL, NULL);
 
 ZTEST(monitor, test_connect_starts_authentication)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	zassert_equal(fake.auth_start_count, 1);
@@ -314,7 +315,7 @@ ZTEST(monitor, test_connect_starts_authentication)
 
 ZTEST(monitor, test_connect_disconnects_when_auth_cannot_start)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	fake.auth_start_result = -EIO;
 	plejd_monitor_connected(conn, &h);
@@ -323,7 +324,7 @@ ZTEST(monitor, test_connect_disconnects_when_auth_cannot_start)
 
 ZTEST(monitor, test_auth_success_looks_up_lightlevel_ccc)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	fake.auth_complete(conn, 0);
@@ -335,7 +336,7 @@ ZTEST(monitor, test_auth_success_looks_up_lightlevel_ccc)
 
 ZTEST(monitor, test_auth_failure_disconnects)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	fake.auth_complete(conn, -EACCES);
@@ -345,7 +346,7 @@ ZTEST(monitor, test_auth_failure_disconnects)
 
 ZTEST(monitor, test_auth_completion_for_other_connection_is_ignored)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	fake.auth_complete(other_conn, 0);
@@ -356,7 +357,7 @@ ZTEST(monitor, test_auth_completion_for_other_connection_is_ignored)
 
 ZTEST(monitor, test_lightlevel_ccc_discovery_failure_disconnects)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	fake.discover_result = -EIO;
@@ -366,7 +367,7 @@ ZTEST(monitor, test_lightlevel_ccc_discovery_failure_disconnects)
 
 ZTEST(monitor, test_missing_lightlevel_ccc_disconnects)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	fake.auth_complete(conn, 0);
@@ -377,7 +378,7 @@ ZTEST(monitor, test_missing_lightlevel_ccc_disconnects)
 
 ZTEST(monitor, test_lightlevel_subscribe_request_failure_disconnects)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
@@ -390,7 +391,7 @@ ZTEST(monitor, test_lightlevel_subscribe_request_failure_disconnects)
 
 ZTEST(monitor, test_lightlevel_subscription_error_disconnects)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
@@ -404,7 +405,7 @@ ZTEST(monitor, test_lightlevel_subscription_error_disconnects)
 
 ZTEST(monitor, test_lightlevel_subscription_makes_bridge_reachable_and_polls)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
@@ -445,7 +446,7 @@ ZTEST(monitor, test_lightlevel_poll_queue_failure_disconnects)
 
 ZTEST(monitor, test_lightlevel_initial_poll_failure_keeps_connection)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
@@ -763,7 +764,7 @@ ZTEST(monitor, test_button_poll_encryption_failure_is_reported_not_sent)
 
 ZTEST(monitor, test_button_poll_needs_data_handle)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 	const uint8_t plain[] = { 0, 0x01, 0x10, 0x00, 0x16, 31, 2 };
 
@@ -840,7 +841,7 @@ ZTEST(monitor, test_controls_fail_when_not_connected)
 
 ZTEST(monitor, test_controls_fail_before_the_subscription_is_active)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	zassert_equal(plejd_monitor_write_output(kDimmable, true, false, 0),
@@ -1103,7 +1104,7 @@ ZTEST(monitor, test_encryption_failure_drops_only_that_request)
 	run_work();
 	zassert_equal(fake.write_count, 0);
 
-	zassert_equal(plejd_crypto_init(), 0);
+	zassert_equal(Plejd::Crypto::Instance().Init(), 0);
 	plejd_monitor_write_output(kTunable, true, false, 0);
 	run_work();
 	zassert_equal(fake.write_count, 1);
@@ -1147,7 +1148,7 @@ ZTEST(monitor, test_disconnect_of_another_connection_is_ignored)
 
 ZTEST(monitor, test_requests_queued_across_a_reconnect_are_dropped)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	bring_up_monitor();
 	plejd_monitor_write_output(kDimmable, true, false, 0);
@@ -1160,7 +1161,7 @@ ZTEST(monitor, test_requests_queued_across_a_reconnect_are_dropped)
 
 ZTEST(monitor, test_output_queued_across_a_reconnect_is_dropped)
 {
-	struct plejd_gatt_handles h = handles();
+	Plejd::GattHandles h = handles();
 
 	bring_up_monitor();
 	plejd_monitor_write_output(kDimmable, true, false, 0);
