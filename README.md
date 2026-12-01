@@ -6,6 +6,17 @@ marked dimmable by Plejd also expose brightness control. Tunable-white outputs
 expose Matter color-temperature control when their Plejd diagnostics include
 the `TEMP` trait and range.
 
+## Apple Home
+
+The bridge exposes light dimming, color temperature, scenes, thermostats, and
+device information in Apple Home:
+
+<img src="images/AppleHomeDimmer.PNG" alt="Apple Home light brightness control" width="160">
+<img src="images/AppleHomeColorTemp.PNG" alt="Apple Home light color temperature control" width="160">
+<img src="images/AppleHomeScene.PNG" alt="Apple Home scene accessory" width="160">
+<img src="images/AppleHomeTermostat.PNG" alt="Apple Home thermostat control" width="160">
+<img src="images/AppleHomeDeviceInfo.PNG" alt="Apple Home bridged device information" width="160">
+
 ## Target hardware
 
 - Nordic nRF54LM20-DK
@@ -115,10 +126,6 @@ configuration.
 - Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests: endpoint creation and Matter server integration
   in `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
-- Add fuzz testing of the parsers that handle untrusted input, such as
-  `Plejd::State::HandleLightlevel`, `Plejd::State::HandleLastdata` and the
-  thermostat decoder, for example with Zephyr's libFuzzer support on
-  `native_sim`.
 
 ## Home Assistant diagnostics
 

@@ -1,0 +1,9 @@
+config ARCH_POSIX_FUZZ_IRQ
+	int
+	default 31
+
+config ARCH_POSIX_FUZZ_TICKS
+	int
+	default 2
+
+source "Kconfig.zephyr"
