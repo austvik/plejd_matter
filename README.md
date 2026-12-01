@@ -112,9 +112,6 @@ configuration.
 
 ## Backlog
 
-- Refactor the firmware toward consistent C++ rather than mixing C and C++.
-- Upgrade firmware and unit tests from C++20 to C++23 when the Matter SDK
-  supports it.
 - Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests: endpoint creation and Matter server integration
   in `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.

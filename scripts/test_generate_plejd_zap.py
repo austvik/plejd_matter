@@ -7,7 +7,7 @@ from generate_plejd_zap import generate_matter, generate_zap
 
 
 class GeneratePlejdMatterTest(unittest.TestCase):
-    def test_zap_placeholder_uses_dimmable_light_type(self):
+    def test_zap_placeholder_includes_all_command_clusters(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             bridge_path = temp_path / "bridge.zap"
@@ -35,14 +35,18 @@ class GeneratePlejdMatterTest(unittest.TestCase):
             dimmable_path.write_text(
                 '{"endpointTypes": ['
                 '{"id": 1, "deviceTypeName": "MA-dimmablelight", '
-                '"clusters": [{"name": "Level Control"},'
+                '"clusters": [{"name": "Level Control", "side": "server", '
+                '"enabled": 1, "commands": [{"name": "MoveToLevelWithOnOff", '
+                '"isIncoming": 1}]},'
                 '{"name": "On/Off", "side": "server"}]}]}',
                 encoding="utf-8",
             )
             tunable_white_path.write_text(
                 '{"endpointTypes": ['
                 '{"id": 1, "deviceTypeName": "MA-colortemperaturelight", '
-                '"clusters": [{"name": "Color Control"},'
+                '"clusters": [{"name": "Color Control", "side": "server", '
+                '"enabled": 1, "commands": [{"name": "MoveToColorTemperature", '
+                '"isIncoming": 1}]},'
                 '{"name": "On/Off", "side": "server"}]}]}',
                 encoding="utf-8",
             )
@@ -98,6 +102,19 @@ class GeneratePlejdMatterTest(unittest.TestCase):
                 ],
                 "On",
             )
+            placeholder_clusters = result["endpointTypes"][
+                placeholder["endpointTypeIndex"]
+            ]["clusters"]
+            for cluster_name, command_name in (
+                ("Level Control", "MoveToLevelWithOnOff"),
+                ("Color Control", "MoveToColorTemperature"),
+            ):
+                cluster = next(c for c in placeholder_clusters if c["name"] == cluster_name)
+                self.assertEqual(cluster["side"], "server")
+                self.assertEqual(cluster["enabled"], 1)
+                self.assertIn(
+                    {"name": command_name, "isIncoming": 1}, cluster["commands"]
+                )
             self.assertFalse(
                 any(
                     endpoint_type["deviceTypeName"] == "MA-onofflight"
