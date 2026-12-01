@@ -8,7 +8,7 @@
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 
-namespace Plejd {
+namespace PlejdBridge {
 
 struct GattHandles {
 	uint16_t service_end;
@@ -21,14 +21,15 @@ struct GattHandles {
 
 class Discovery {
 public:
-	using ReadyCallback = void (*)(struct bt_conn *conn, const GattHandles *handles);
-	using DisconnectedCallback = void (*)(struct bt_conn *conn, uint8_t reason);
+	using ReadyCallback = void (*)(void *context, struct bt_conn *conn, const GattHandles *handles);
+	using DisconnectedCallback = void (*)(void *context, struct bt_conn *conn, uint8_t reason);
 
 	Discovery() = default;
 	Discovery(const Discovery &) = delete;
 	Discovery &operator=(const Discovery &) = delete;
-	int Init(ReadyCallback ready, DisconnectedCallback disconnected);
-	int Start();
+	[[nodiscard]] int Init(ReadyCallback ready, DisconnectedCallback disconnected,
+			       void *context = nullptr);
+	[[nodiscard]] int Start();
 	void Disconnect(struct bt_conn *conn);
 
 private:
@@ -72,6 +73,7 @@ private:
 	GattHandles mGattHandles{};
 	ReadyCallback mReadyCallback{};
 	DisconnectedCallback mDisconnectedCallback{};
+	void *mCallbackContext{};
 };
 
-} // namespace Plejd
+} // namespace PlejdBridge

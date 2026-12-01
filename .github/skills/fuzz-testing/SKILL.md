@@ -11,10 +11,10 @@ test, not a claim that fuzzing proves the complete Matter stack secure.
 
 The current scope is:
 
-1. `Plejd::State::HandleLastdata`
-2. `Plejd::State::HandleLightlevel`
-3. `Plejd::ThermostatState::Decode`
-4. `Plejd::Crypto::CryptLastdata` before parser dispatch
+1. `PlejdBridge::State::HandleLastdata`
+2. `PlejdBridge::State::HandleLightlevel`
+3. `PlejdBridge::ThermostatState::Decode`
+4. `PlejdBridge::Crypto::CryptLastdata` before parser dispatch
 5. The Plejd GATT authentication callback state machine with fragmented reads
 6. Light, thermostat, and scene provider updates with arbitrary Matter cluster,
    attribute, error, and value inputs

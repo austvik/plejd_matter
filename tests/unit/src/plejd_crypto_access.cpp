@@ -1,6 +1,6 @@
 #include "plejd/crypto.h"
 
-namespace Plejd {
+namespace PlejdBridge {
 struct CryptoTestAccess {
 	static void ForgetKey(Crypto &crypto)
 	{
@@ -10,9 +10,9 @@ struct CryptoTestAccess {
 		crypto.mKeyId = 0;
 	}
 };
-} // namespace Plejd
+} // namespace PlejdBridge
 
-void test_crypto_forget_key(Plejd::Crypto &crypto)
+void test_crypto_forget_key(PlejdBridge::Crypto &crypto)
 {
-	Plejd::CryptoTestAccess::ForgetKey(crypto);
+	PlejdBridge::CryptoTestAccess::ForgetKey(crypto);
 }

@@ -14,10 +14,10 @@ int task_wdt_add(uint32_t reload_period, void (*callback)(int, void *), void *us
 int task_wdt_feed(int channel_id);
 }
 
-void test_watchdog_reset(Plejd::Watchdog &watchdog);
-static Plejd::Watchdog watchdog;
+void test_watchdog_reset(PlejdBridge::Watchdog &watchdog);
+static PlejdBridge::Watchdog watchdog;
 static constexpr uint32_t kHeartbeatPeriodMs = 5000;
-static constexpr uint32_t kWatchdogTimeoutMs = 30000;
+static constexpr uint32_t kWatchdogTimeoutMs = 30'000;
 
 static struct {
 	int init_calls;
@@ -29,7 +29,7 @@ static struct {
 	void (*add_callback)(int, void *);
 	int feed_calls[4];
 	int matter_heartbeats;
-	Plejd::Watchdog *heartbeat_watchdog;
+	PlejdBridge::Watchdog *heartbeat_watchdog;
 } fake;
 
 extern "C" int task_wdt_init(const struct device *hw_wdt)
@@ -59,7 +59,7 @@ extern "C" int task_wdt_feed(int channel_id)
 	return 0;
 }
 
-void plejd_matter_heartbeat(Plejd::Watchdog &source)
+void plejd_matter_heartbeat(PlejdBridge::Watchdog &source)
 {
 	fake.matter_heartbeats++;
 	fake.heartbeat_watchdog = &source;
@@ -138,7 +138,7 @@ ZTEST(watchdog, test_heartbeat_runs_immediately_and_periodically)
 
 ZTEST(watchdog, test_instances_keep_matter_channels_separate)
 {
-	Plejd::Watchdog other;
+	PlejdBridge::Watchdog other;
 	zassert_equal(watchdog.Start(), 0);
 	other.MatterAlive();
 	zassert_equal(fake.feed_calls[2], 0);
@@ -148,7 +148,7 @@ ZTEST(watchdog, test_instances_keep_matter_channels_separate)
 
 ZTEST(watchdog, test_heartbeat_routes_to_its_watchdog_instance)
 {
-	Plejd::Watchdog other;
+	PlejdBridge::Watchdog other;
 	zassert_equal(other.Start(), 0);
 	k_msleep(100);
 	zassert_equal(fake.heartbeat_watchdog, &other);

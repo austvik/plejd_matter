@@ -14,8 +14,8 @@ psa_status_t __real_psa_cipher_encrypt(mbedtls_svc_key_id_t key, psa_algorithm_t
 				       size_t output_size, size_t *output_length);
 }
 
-void test_crypto_forget_key(Plejd::Crypto &crypto);
-static Plejd::Crypto crypto;
+void test_crypto_forget_key(PlejdBridge::Crypto &crypto);
+static PlejdBridge::Crypto crypto;
 
 static bool fail_import;
 static bool short_keystream;
@@ -88,7 +88,7 @@ ZTEST(plejd_crypto, test_instances_own_independent_keys)
 	uint8_t input[1] = {};
 	uint8_t output[1] = {};
 	{
-		Plejd::Crypto other;
+		PlejdBridge::Crypto other;
 		zassert_equal(other.Init(), 0);
 		zassert_equal(other.Init(), -EALREADY);
 		zassert_equal(other.CryptLastdata(&addr, input, sizeof(input), output), 0);

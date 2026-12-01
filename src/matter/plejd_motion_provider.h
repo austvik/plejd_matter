@@ -8,7 +8,7 @@
 
 namespace PlejdMatter {
 
-inline constexpr uint32_t kMotionOccupiedDurationMs = 75000;
+inline constexpr uint32_t kMotionOccupiedDurationMs = 75'000;
 
 class PlejdMotionProvider final : public Nrf::BridgedDeviceDataProvider {
 public:

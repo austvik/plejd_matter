@@ -9,16 +9,16 @@
 
 LOG_MODULE_REGISTER(plejd_watchdog, LOG_LEVEL_INF);
 
-const struct device *const Plejd::Watchdog::sHardwareWatchdog =
+const struct device *const PlejdBridge::Watchdog::sHardwareWatchdog =
 	DEVICE_DT_GET(DT_ALIAS(watchdog0));
 
-void Plejd::Watchdog::HeartbeatCallback(struct k_work *work)
+void PlejdBridge::Watchdog::HeartbeatCallback(struct k_work *work)
 {
 	auto *delayable = k_work_delayable_from_work(work);
 	CONTAINER_OF(delayable, Watchdog, mHeartbeatWork)->Heartbeat();
 }
 
-void Plejd::Watchdog::Heartbeat()
+void PlejdBridge::Watchdog::Heartbeat()
 {
 	/* Both channels starve if the system work queue stops running; the Matter
 	 * channel also starves if the Matter thread stops processing scheduled work.
@@ -28,14 +28,14 @@ void Plejd::Watchdog::Heartbeat()
 	k_work_schedule(&mHeartbeatWork, K_MSEC(kHeartbeatPeriodMs));
 }
 
-void Plejd::Watchdog::MatterAlive()
+void PlejdBridge::Watchdog::MatterAlive()
 {
 	if (mMatterChannel >= 0) {
 		task_wdt_feed(mMatterChannel);
 	}
 }
 
-int Plejd::Watchdog::Start()
+int PlejdBridge::Watchdog::Start()
 {
 	if (!device_is_ready(sHardwareWatchdog)) {
 		LOG_ERR("Hardware watchdog is not ready");

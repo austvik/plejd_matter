@@ -4,7 +4,7 @@
 #include "device_map.h"
 
 /* Synthetic data; the firmware build generates the real header. */
-namespace Plejd::DeviceMap::Generated {
+namespace PlejdBridge::DeviceMap::Generated {
 
 inline constexpr std::array<Device, 3> kDevices = {{
 	{ 11, "Ceiling", "Living", 1, 0, 0, 0, 0, 0, 0, 3 },
@@ -27,4 +27,4 @@ inline constexpr std::array<Motion, 2> kMotions = {{
 	{ 67, 1, "Closet motion", "Bedroom", 1, 44 },
 }};
 
-} // namespace Plejd::DeviceMap::Generated
+} // namespace PlejdBridge::DeviceMap::Generated

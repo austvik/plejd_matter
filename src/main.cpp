@@ -23,11 +23,11 @@ int main(void)
 		LOG_ERR("PSA Crypto initialization failed: %d", psa_err);
 		return -EIO;
 	}
-	static Plejd::Crypto crypto;
-	static Plejd::Auth auth;
-	static Plejd::Discovery discovery;
-	static Plejd::Monitor monitor(crypto, auth, discovery);
-	static Plejd::Watchdog watchdog;
+	static PlejdBridge::Crypto crypto;
+	static PlejdBridge::Auth auth;
+	static PlejdBridge::Discovery discovery;
+	static PlejdBridge::Monitor monitor(crypto, auth, discovery);
+	static PlejdBridge::Watchdog watchdog;
 	if (crypto.Init()) {
 		return -EIO;
 	}

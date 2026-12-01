@@ -370,23 +370,23 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         "#include <array>",
         "#include <stdint.h>",
         "",
-        "namespace Plejd::Config {",
+        "namespace PlejdBridge::Config {",
         "",
         "extern const std::array<uint8_t, 16> kCryptoKey;",
         "",
-        "} // namespace Plejd::Config",
+        "} // namespace PlejdBridge::Config",
         "",
     ]
     source_lines = [
         '#include "plejd_config.h"',
         "",
-        "namespace Plejd::Config {",
+        "namespace PlejdBridge::Config {",
         "",
         "const std::array<uint8_t, 16> kCryptoKey = {",
         "\t" + ", ".join(f"0x{byte:02x}" for byte in key_bytes),
         "};",
         "",
-        "} // namespace Plejd::Config",
+        "} // namespace PlejdBridge::Config",
         "",
     ]
     map_lines = [
@@ -395,7 +395,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         "#include <array>",
         '#include "device_map.h"',
         "",
-        "namespace Plejd::DeviceMap::Generated {",
+        "namespace PlejdBridge::DeviceMap::Generated {",
         "",
         f"inline constexpr std::array<Device, {len(mappings)}> kDevices = {{{{",
     ]
@@ -443,7 +443,7 @@ def generate_config(env_path, diagnostics_path, config_header, config_source,
         f"\t{{ {address}, {button}, {scene_index} }},"
         for address, button, scene_index in scene_buttons
     )
-    map_lines.extend(["}};", "", "} // namespace Plejd::DeviceMap::Generated", ""])
+    map_lines.extend(["}};", "", "} // namespace PlejdBridge::DeviceMap::Generated", ""])
 
     for output_path, lines in (
         (config_header, header_lines),

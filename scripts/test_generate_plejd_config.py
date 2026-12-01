@@ -71,10 +71,10 @@ class DeviceMapTest(unittest.TestCase):
 #include "plejd_config.h"
 
 int main() {
-    using namespace Plejd::DeviceMap;
-    assert(Plejd::Config::kCryptoKey.size() == 16);
-    assert(Plejd::Config::kCryptoKey[0] == 0);
-    assert(Plejd::Config::kCryptoKey[15] == 15);
+    using namespace PlejdBridge::DeviceMap;
+    assert(PlejdBridge::Config::kCryptoKey.size() == 16);
+    assert(PlejdBridge::Config::kCryptoKey[0] == 0);
+    assert(PlejdBridge::Config::kCryptoKey[15] == 15);
     assert(DeviceCount() == 1);
     assert(FindDevice(17) != nullptr && FindDevice(17)->endpoint_id == 3);
     assert(std::strcmp(FindDevice(17)->name, "Lampa 💡 \\"A\\" \\\\") == 0);

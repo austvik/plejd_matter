@@ -16,15 +16,25 @@ void test_monitor_reset(void);
 
 #include "plejd/auth.h"
 #include "plejd/crypto.h"
+#include "plejd/discovery.h"
 #include "monitor.h"
 
-void test_crypto_forget_key(Plejd::Crypto &crypto);
-int test_monitor_init(Plejd::Crypto &crypto);
-int test_monitor_init_another(Plejd::Crypto &crypto);
+void test_crypto_forget_key(PlejdBridge::Crypto &crypto);
+int test_monitor_init(PlejdBridge::Crypto &crypto);
+int test_monitor_init_another(PlejdBridge::Crypto &crypto);
+void test_monitor_connect_another(bt_conn *, const PlejdBridge::GattHandles *);
+void test_monitor_reset_another();
+void plejd_monitor_connected(bt_conn *, const PlejdBridge::GattHandles *);
+void plejd_monitor_disconnected(bt_conn *, uint8_t);
+int plejd_monitor_write_output(uint8_t, bool, bool, uint8_t);
+int plejd_monitor_write_color_temperature(uint8_t, uint16_t);
+int plejd_monitor_write_thermostat_setpoint(uint8_t, int16_t);
+int plejd_monitor_write_thermostat_mode(uint8_t, uint8_t);
+int plejd_monitor_activate_scene(uint8_t);
 
 namespace {
 
-Plejd::Crypto crypto;
+PlejdBridge::Crypto crypto;
 constexpr uint8_t kDimmable = 11;
 constexpr uint8_t kTunable = 29;
 constexpr uint8_t kThermostat = 36;
@@ -79,15 +89,16 @@ struct {
 	int auth_start_result;
 	uint16_t auth_handle;
 	uint16_t ping_handle;
-	Plejd::Auth::CompleteCallback auth_complete;
+	PlejdBridge::Auth::CompleteCallback auth_complete;
+	void *auth_context;
 	int auth_cancel_count;
 	int reachable_calls;
 	bool reachable;
 	int lightlevel_calls;
-	uint8_t lightlevel_data[Plejd::Protocol::kLastdataMaxLength];
+	uint8_t lightlevel_data[PlejdBridge::Protocol::kLastdataMaxLength];
 	uint16_t lightlevel_length;
 	int lastdata_calls;
-	uint8_t lastdata_data[Plejd::Protocol::kLastdataMaxLength];
+	uint8_t lastdata_data[PlejdBridge::Protocol::kLastdataMaxLength];
 	uint16_t lastdata_length;
 	bool lastdata_button_event;
 } fake;
@@ -112,9 +123,9 @@ void run_work()
 	k_msleep(10);
 }
 
-Plejd::GattHandles handles()
+PlejdBridge::GattHandles handles()
 {
-	Plejd::GattHandles h = {};
+	PlejdBridge::GattHandles h = {};
 
 	h.service_end = kServiceEnd;
 	h.lightlevel = kLightlevelHandle;
@@ -159,11 +170,11 @@ void complete_write(int index, uint8_t err = 0)
 /* Walks through connect, auth and the light-level subscription. */
 void bring_up_monitor()
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	attr.handle = kLightlevelCcc;
 	fake.discovers[fake.discover_count - 1].func(
 		conn, &attr, fake.discovers[fake.discover_count - 1].params);
@@ -185,7 +196,7 @@ void bring_up_lastdata()
 
 void notify_lastdata(const uint8_t *plain, size_t length)
 {
-	uint8_t cipher[Plejd::Protocol::kLastdataMaxLength];
+	uint8_t cipher[PlejdBridge::Protocol::kLastdataMaxLength];
 
 	crypt(plain, length, cipher);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, cipher,
@@ -260,7 +271,7 @@ void monitor_fake_discovery_disconnect(struct bt_conn *c)
 
 int monitor_fake_auth_start(struct bt_conn *c, uint16_t auth_handle,
 			    uint16_t ping_handle,
-			    Plejd::Auth::CompleteCallback complete)
+			    PlejdBridge::Auth::CompleteCallback complete, void *context)
 {
 	ARG_UNUSED(c);
 
@@ -268,6 +279,7 @@ int monitor_fake_auth_start(struct bt_conn *c, uint16_t auth_handle,
 	fake.auth_handle = auth_handle;
 	fake.ping_handle = ping_handle;
 	fake.auth_complete = complete;
+	fake.auth_context = context;
 	return fake.auth_start_result;
 }
 
@@ -305,16 +317,39 @@ void plejd_matter_set_reachable(bool reachable)
 
 ZTEST_SUITE(monitor, NULL, setup, before, NULL, NULL);
 
-ZTEST(monitor, test_only_one_monitor_can_own_callbacks)
+ZTEST(monitor, test_callbacks_route_to_independent_monitors)
 {
-	zassert_equal(test_monitor_init_another(crypto), -EALREADY);
+	zassert_equal(test_monitor_init_another(crypto), 0);
+	const auto h = handles();
+	plejd_monitor_connected(conn, &h);
+	const auto first_callback = fake.auth_complete;
+	void *first_context = fake.auth_context;
+	test_monitor_connect_another(other_conn, &h);
+	const auto second_callback = fake.auth_complete;
+	void *second_context = fake.auth_context;
+	zassert_not_equal(first_context, second_context);
+	first_callback(first_context, conn, 0);
+	second_callback(second_context, other_conn, 0);
+	zassert_equal(fake.discover_count, 2);
+	bt_gatt_attr attr{};
+	attr.handle = kLightlevelCcc;
+	fake.discovers[0].func(conn, &attr, fake.discovers[0].params);
+	auto *first_subscription = fake.lightlevel_params;
+	fake.discovers[1].func(other_conn, &attr, fake.discovers[1].params);
+	auto *second_subscription = fake.lightlevel_params;
+	zassert_not_equal(first_subscription, second_subscription);
+	first_subscription->subscribe(conn, 0, first_subscription);
+	second_subscription->subscribe(other_conn, 0, second_subscription);
+	zassert_equal(fake.write_count, 2);
+	zassert_not_equal(fake.writes[0].params, fake.writes[1].params);
+	test_monitor_reset_another();
 }
 
 /* Connection and startup */
 
 ZTEST(monitor, test_connect_starts_authentication)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	zassert_equal(fake.auth_start_count, 1);
@@ -325,7 +360,7 @@ ZTEST(monitor, test_connect_starts_authentication)
 
 ZTEST(monitor, test_connect_disconnects_when_auth_cannot_start)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	fake.auth_start_result = -EIO;
 	plejd_monitor_connected(conn, &h);
@@ -334,10 +369,10 @@ ZTEST(monitor, test_connect_disconnects_when_auth_cannot_start)
 
 ZTEST(monitor, test_auth_success_looks_up_lightlevel_ccc)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	zassert_equal(fake.discover_count, 1);
 	zassert_equal(fake.discovers[0].start_handle, kLightlevelHandle + 1);
 	zassert_equal(fake.discovers[0].end_handle, kServiceEnd);
@@ -346,41 +381,41 @@ ZTEST(monitor, test_auth_success_looks_up_lightlevel_ccc)
 
 ZTEST(monitor, test_auth_failure_disconnects)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, -EACCES);
+	fake.auth_complete(fake.auth_context, conn, -EACCES);
 	zassert_equal(fake.disconnect_count, 1);
 	zassert_equal(fake.discover_count, 0);
 }
 
 ZTEST(monitor, test_auth_completion_for_other_connection_is_ignored)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(other_conn, 0);
-	fake.auth_complete(other_conn, -EIO);
+	fake.auth_complete(fake.auth_context, other_conn, 0);
+	fake.auth_complete(fake.auth_context, other_conn, -EIO);
 	zassert_equal(fake.discover_count, 0);
 	zassert_equal(fake.disconnect_count, 0);
 }
 
 ZTEST(monitor, test_lightlevel_ccc_discovery_failure_disconnects)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	fake.discover_result = -EIO;
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	zassert_equal(fake.disconnect_count, 1);
 }
 
 ZTEST(monitor, test_missing_lightlevel_ccc_disconnects)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	fake.discovers[0].func(conn, NULL, fake.discovers[0].params);
 	zassert_equal(fake.disconnect_count, 1);
 	zassert_equal(fake.subscribe_count, 0);
@@ -388,12 +423,12 @@ ZTEST(monitor, test_missing_lightlevel_ccc_disconnects)
 
 ZTEST(monitor, test_lightlevel_subscribe_request_failure_disconnects)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	fake.lightlevel_subscribe_result = -EIO;
 	fake.discovers[0].func(conn, &attr, fake.discovers[0].params);
 	zassert_equal(fake.disconnect_count, 1);
@@ -401,12 +436,12 @@ ZTEST(monitor, test_lightlevel_subscribe_request_failure_disconnects)
 
 ZTEST(monitor, test_lightlevel_subscription_error_disconnects)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	fake.discovers[0].func(conn, &attr, fake.discovers[0].params);
 	fake.lightlevel_params->subscribe(conn, 5, fake.lightlevel_params);
 	zassert_equal(fake.disconnect_count, 1);
@@ -415,12 +450,12 @@ ZTEST(monitor, test_lightlevel_subscription_error_disconnects)
 
 ZTEST(monitor, test_lightlevel_subscription_makes_bridge_reachable_and_polls)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	fake.discovers[0].func(conn, &attr, fake.discovers[0].params);
 	zassert_equal(fake.lightlevel_params->ccc_handle, kLightlevelCcc);
 	zassert_equal(fake.lightlevel_params->value, BT_GATT_CCC_NOTIFY);
@@ -436,10 +471,10 @@ ZTEST(monitor, test_lightlevel_subscription_makes_bridge_reachable_and_polls)
 ZTEST(monitor, test_lightlevel_poll_is_repeated)
 {
 	bring_up_monitor();
-	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
+	k_msleep(PlejdBridge::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 1);
 	zassert_equal(fake.writes[0].handle, kLightlevelHandle);
-	k_msleep(Plejd::Protocol::kStatePollIntervalMs);
+	k_msleep(PlejdBridge::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 2);
 }
 
@@ -447,28 +482,28 @@ ZTEST(monitor, test_lightlevel_poll_queue_failure_disconnects)
 {
 	bring_up_monitor();
 	fake.write_result = -ENOMEM;
-	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
+	k_msleep(PlejdBridge::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.disconnect_count, 1);
 	/* The poll is not rescheduled after a failed request. */
-	k_msleep(2 * Plejd::Protocol::kStatePollIntervalMs);
+	k_msleep(2 * PlejdBridge::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 1);
 }
 
 ZTEST(monitor, test_lightlevel_initial_poll_failure_keeps_connection)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 
 	attr.handle = kLightlevelCcc;
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	fake.discovers[0].func(conn, &attr, fake.discovers[0].params);
 	fake.write_result = -ENOMEM;
 	fake.lightlevel_params->subscribe(conn, 0, fake.lightlevel_params);
 	zassert_equal(fake.disconnect_count, 0);
 
 	fake.write_result = 0;
-	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
+	k_msleep(PlejdBridge::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 2);
 }
 
@@ -476,7 +511,7 @@ ZTEST(monitor, test_lightlevel_poll_write_error_disconnects)
 {
 	bring_up_monitor();
 	fake.write_count = 0;
-	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
+	k_msleep(PlejdBridge::Protocol::kStatePollIntervalMs + 100);
 	zassert_equal(fake.write_count, 1);
 	fake.writes[0].func(conn, 3, fake.writes[0].params);
 	zassert_equal(fake.disconnect_count, 1);
@@ -486,13 +521,13 @@ ZTEST(monitor, test_lightlevel_poll_write_error_disconnects)
 ZTEST(monitor, test_poll_completion_starts_lastdata_subscription_once)
 {
 	bring_up_monitor();
-	k_msleep(Plejd::Protocol::kStatePollIntervalMs + 100);
+	k_msleep(PlejdBridge::Protocol::kStatePollIntervalMs + 100);
 	fake.writes[0].func(conn, 0, fake.writes[0].params);
 	zassert_equal(fake.discover_count, 2);
 	zassert_equal(fake.discovers[1].start_handle, kLastdataHandle + 1);
 	zassert_equal(fake.discovers[1].end_handle, kServiceEnd);
 
-	k_msleep(Plejd::Protocol::kStatePollIntervalMs);
+	k_msleep(PlejdBridge::Protocol::kStatePollIntervalMs);
 	fake.writes[1].func(conn, 0, fake.writes[1].params);
 	zassert_equal(fake.discover_count, 2);
 }
@@ -525,7 +560,7 @@ ZTEST(monitor, test_lastdata_subscription_requests_initial_temperatures)
 
 	/* Only the tunable-white device is queried. */
 	zassert_equal(fake.write_count, 1);
-	const uint8_t expected[] = { kTunable, 0x01, Plejd::Protocol::kCmdTypeRead, 0x01,
+	const uint8_t expected[] = { kTunable, 0x01, PlejdBridge::Protocol::kCmdTypeRead, 0x01,
 				     0x01 };
 	expect_write(0, expected, sizeof(expected));
 
@@ -533,7 +568,7 @@ ZTEST(monitor, test_lastdata_subscription_requests_initial_temperatures)
 	complete_write(0);
 	zassert_equal(fake.write_count, 2);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare) };
+					static_cast<uint8_t>(PlejdBridge::Protocol::Command::kEventPrepare) };
 	expect_write(1, button_poll, sizeof(button_poll));
 }
 
@@ -649,19 +684,19 @@ ZTEST(monitor, test_lastdata_subscription_end_stops_iteration)
 
 ZTEST(monitor, test_lastdata_notification_with_bad_length_is_dropped)
 {
-	uint8_t data[Plejd::Protocol::kLastdataMaxLength + 1] = {};
+	uint8_t data[PlejdBridge::Protocol::kLastdataMaxLength + 1] = {};
 
 	bring_up_monitor();
 	bring_up_lastdata();
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data, 4);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
-				     Plejd::Protocol::kLastdataMaxLength + 1);
+				     PlejdBridge::Protocol::kLastdataMaxLength + 1);
 	zassert_equal(fake.lastdata_calls, 0);
 
 	/* The limits themselves are accepted. */
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data, 5);
 	fake.lastdata_params->notify(conn, fake.lastdata_params, data,
-				     Plejd::Protocol::kLastdataMaxLength);
+				     PlejdBridge::Protocol::kLastdataMaxLength);
 	zassert_equal(fake.lastdata_calls, 2);
 }
 
@@ -688,7 +723,7 @@ ZTEST(monitor, test_button_event_requests_the_next_event)
 	notify_lastdata(plain, sizeof(plain));
 	zassert_equal(fake.write_count, 1);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare) };
+					static_cast<uint8_t>(PlejdBridge::Protocol::Command::kEventPrepare) };
 	expect_write(0, button_poll, sizeof(button_poll));
 }
 
@@ -774,13 +809,13 @@ ZTEST(monitor, test_button_poll_encryption_failure_is_reported_not_sent)
 
 ZTEST(monitor, test_button_poll_needs_data_handle)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 	struct bt_gatt_attr attr = {};
 	const uint8_t plain[] = { 0, 0x01, 0x10, 0x00, 0x16, 31, 2 };
 
 	h.data = 0;
 	plejd_monitor_connected(conn, &h);
-	fake.auth_complete(conn, 0);
+	fake.auth_complete(fake.auth_context, conn, 0);
 	attr.handle = kLightlevelCcc;
 	fake.discovers[0].func(conn, &attr, fake.discovers[0].params);
 	fake.lightlevel_params->subscribe(conn, 0, fake.lightlevel_params);
@@ -851,7 +886,7 @@ ZTEST(monitor, test_controls_fail_when_not_connected)
 
 ZTEST(monitor, test_controls_fail_before_the_subscription_is_active)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	plejd_monitor_connected(conn, &h);
 	zassert_equal(plejd_monitor_write_output(kDimmable, true, false, 0),
@@ -1141,7 +1176,7 @@ ZTEST(monitor, test_disconnect_stops_polling)
 {
 	bring_up_monitor();
 	plejd_monitor_disconnected(conn, 0);
-	k_msleep(2 * Plejd::Protocol::kStatePollIntervalMs);
+	k_msleep(2 * PlejdBridge::Protocol::kStatePollIntervalMs);
 	zassert_equal(fake.write_count, 0);
 }
 
@@ -1158,7 +1193,7 @@ ZTEST(monitor, test_disconnect_of_another_connection_is_ignored)
 
 ZTEST(monitor, test_requests_queued_across_a_reconnect_are_dropped)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	bring_up_monitor();
 	plejd_monitor_write_output(kDimmable, true, false, 0);
@@ -1171,7 +1206,7 @@ ZTEST(monitor, test_requests_queued_across_a_reconnect_are_dropped)
 
 ZTEST(monitor, test_output_queued_across_a_reconnect_is_dropped)
 {
-	Plejd::GattHandles h = handles();
+	PlejdBridge::GattHandles h = handles();
 
 	bring_up_monitor();
 	plejd_monitor_write_output(kDimmable, true, false, 0);

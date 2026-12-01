@@ -14,8 +14,8 @@ LOG_MODULE_REGISTER(plejd_state, LOG_LEVEL_INF);
 static void log_plejd_state(uint8_t address, bool on, bool dim_available,
 			    uint16_t dim, const char *source, const char *change)
 {
-	const Plejd::DeviceMap::Device *device =
-		Plejd::DeviceMap::FindDevice(address);
+	const PlejdBridge::DeviceMap::Device *device =
+		PlejdBridge::DeviceMap::FindDevice(address);
 
 	if (device != nullptr && dim_available) {
 		LOG_INF("Plejd state %s source=%s room=\"%s\" device=\"%s\" address=%u state=%s dim_raw=%u",
@@ -41,17 +41,17 @@ static uint8_t plejd_dim_to_matter_level(uint16_t dim)
 	return level > 254U ? 254U : level;
 }
 
-void Plejd::State::ReportOutputState(uint8_t address, bool on, bool dim_available,
+void PlejdBridge::State::ReportOutputState(uint8_t address, bool on, bool dim_available,
 				    uint16_t dim, const char *source)
 {
 	bool known = mLightlevelStateKnown[address];
 	bool changed = !known || mLightlevelStateOn[address] != on;
-	const Plejd::DeviceMap::Device *device =
-		Plejd::DeviceMap::FindDevice(address);
+	const PlejdBridge::DeviceMap::Device *device =
+		PlejdBridge::DeviceMap::FindDevice(address);
 	if (device != nullptr && device->thermostat != 0U) {
 		return;
 	}
-	const auto *motion = Plejd::DeviceMap::FindMotion(address);
+	const auto *motion = PlejdBridge::DeviceMap::FindMotion(address);
 	bool level_changed = dim_available &&
 		(!mLightlevelDimKnown[address] ||
 		 plejd_dim_to_matter_level(mLightlevelStateDim[address]) !=
@@ -78,18 +78,18 @@ void Plejd::State::ReportOutputState(uint8_t address, bool on, bool dim_availabl
 			known ? "changed" : "initial");
 }
 
-void Plejd::State::ReportThermostatState(uint8_t address, uint8_t encoded_state,
+void PlejdBridge::State::ReportThermostatState(uint8_t address, uint8_t encoded_state,
 					const uint8_t *payload,
 					size_t payload_length,
 					const char *source)
 {
-	const Plejd::DeviceMap::Device *device =
-		Plejd::DeviceMap::FindDevice(address);
+	const PlejdBridge::DeviceMap::Device *device =
+		PlejdBridge::DeviceMap::FindDevice(address);
 	if (device == nullptr || device->thermostat == 0U) {
 		return;
 	}
 
-	Plejd::ThermostatState state;
+	PlejdBridge::ThermostatState state;
 	if (state.Decode(encoded_state, payload, payload_length) != 0) {
 		LOG_WRN("Invalid Plejd thermostat state for address %u", address);
 		return;
@@ -138,7 +138,7 @@ void Plejd::State::ReportThermostatState(uint8_t address, uint8_t encoded_state,
 		state.heating_known ? (state.heating ? "on" : "off") : "unknown");
 }
 
-bool Plejd::State::ButtonWasDoubleClicked(uint8_t address, uint8_t button)
+bool PlejdBridge::State::ButtonWasDoubleClicked(uint8_t address, uint8_t button)
 {
 	int64_t now = k_uptime_get();
 	TrackedButton *empty_slot = nullptr;
@@ -154,7 +154,7 @@ bool Plejd::State::ButtonWasDoubleClicked(uint8_t address, uint8_t button)
 		if (tracked.address == address && tracked.button == button) {
 			bool double_click =
 				now - tracked.last_press_ms <=
-				Plejd::Protocol::kDoubleClickWindowMs;
+				PlejdBridge::Protocol::kDoubleClickWindowMs;
 
 			tracked.last_press_ms = now;
 			return double_click;
@@ -210,7 +210,7 @@ static bool extract_white_balance(const uint8_t *decoded, size_t length,
 	const uint8_t *payload;
 	size_t payload_length;
 	if (!find_minipackage(decoded, length,
-			      Plejd::Protocol::kMinipkgWhitebalance,
+			      PlejdBridge::Protocol::kMinipkgWhitebalance,
 			      &payload, &payload_length) ||
 	    payload_length != sizeof(*kelvin)) {
 		return false;
@@ -224,22 +224,22 @@ static bool extract_motion(const uint8_t *decoded, size_t length)
 	const uint8_t *payload;
 	size_t payload_length;
 	return find_minipackage(decoded, length,
-				Plejd::Protocol::kMinipkgSource,
+				PlejdBridge::Protocol::kMinipkgSource,
 				&payload, &payload_length) &&
 	       payload_length != 0U &&
-	       payload[0] == Plejd::Protocol::kMinipkgSourceMotion;
+	       payload[0] == PlejdBridge::Protocol::kMinipkgSourceMotion;
 }
 
 static void report_color_temperature(uint8_t address, uint16_t kelvin)
 {
-	const Plejd::DeviceMap::Device *device =
-		Plejd::DeviceMap::FindDevice(address);
+	const PlejdBridge::DeviceMap::Device *device =
+		PlejdBridge::DeviceMap::FindDevice(address);
 
 	if (device == nullptr || device->tunable_white == 0U) {
 		return;
 	}
 
-	const auto temperature = Plejd::ColorTemperature::FromKelvin(kelvin);
+	const auto temperature = PlejdBridge::ColorTemperature::FromKelvin(kelvin);
 	if (!temperature) {
 		LOG_WRN("Ignoring unrepresentable Plejd color temperature: address %u kelvin %u",
 			address, kelvin);
@@ -261,11 +261,11 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 		device->room, device->name, address, mireds);
 }
 
-void Plejd::State::ReportThermostatLastdata(uint8_t address,
+void PlejdBridge::State::ReportThermostatLastdata(uint8_t address,
 					   const uint8_t *decoded,
 					   Protocol::Command command, uint16_t length)
 {
-	if (command != Plejd::Protocol::Command::kOutputStateAndLevel || length < 8U) {
+	if (command != PlejdBridge::Protocol::Command::kOutputStateAndLevel || length < 8U) {
 		return;
 	}
 
@@ -279,18 +279,18 @@ void Plejd::State::ReportThermostatLastdata(uint8_t address,
 				payload_length, "lastdata");
 }
 
-int Plejd::State::HandleLightlevel(const uint8_t *bytes, uint16_t length)
+int PlejdBridge::State::HandleLightlevel(const uint8_t *bytes, uint16_t length)
 {
-	if (length == 0U || length % Plejd::Protocol::kLightlevelRecordSize != 0U) {
+	if (length == 0U || length % PlejdBridge::Protocol::kLightlevelRecordSize != 0U) {
 		LOG_WRN("Unexpected light-level notification length: %u", length);
 		return -EMSGSIZE;
 	}
 
 	for (size_t offset = 0; offset < length;
-	     offset += Plejd::Protocol::kLightlevelRecordSize) {
+	     offset += PlejdBridge::Protocol::kLightlevelRecordSize) {
 		uint8_t address = bytes[offset];
-		const Plejd::DeviceMap::Device *device =
-			Plejd::DeviceMap::FindDevice(address);
+		const PlejdBridge::DeviceMap::Device *device =
+			PlejdBridge::DeviceMap::FindDevice(address);
 		if (device != nullptr && device->thermostat != 0U) {
 			ReportThermostatState(address, bytes[offset + 1U],
 						&bytes[offset + 5U], 3U,
@@ -305,7 +305,7 @@ int Plejd::State::HandleLightlevel(const uint8_t *bytes, uint16_t length)
 
 	return 0;
 }
-int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
+int PlejdBridge::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 				 bool &button_event)
 {
 	button_event = false;
@@ -325,15 +325,15 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 	const auto command = static_cast<Protocol::Command>(commandValue);
 	LOG_DBG("Plejd LastData address=%u command=0x%04x",
 		decoded[0], static_cast<unsigned int>(commandValue));
-	if (command == Plejd::Protocol::Command::kScene) {
+	if (command == PlejdBridge::Protocol::Command::kScene) {
 		if (length < 6U) {
 			LOG_WRN("Short Plejd scene event: %u bytes", length);
 			return -EMSGSIZE;
 		}
 
 		uint8_t scene_index = decoded[5];
-		const Plejd::DeviceMap::Scene *scene =
-			Plejd::DeviceMap::FindScene(scene_index);
+		const PlejdBridge::DeviceMap::Scene *scene =
+			PlejdBridge::DeviceMap::FindScene(scene_index);
 		if (scene != nullptr) {
 			plejd_matter_update_scene(scene_index, true);
 			LOG_INF("Plejd scene activated source=lastdata scene=\"%s\" index=%u",
@@ -341,7 +341,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == Plejd::Protocol::Command::kTunableWhiteTemperature) {
+	if (command == PlejdBridge::Protocol::Command::kTunableWhiteTemperature) {
 		LOG_INF("Plejd tunable-white response address=%u type=%u length=%u",
 			decoded[0], decoded[2], length);
 		if (length == 7U) {
@@ -357,10 +357,10 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == Plejd::Protocol::Command::kOutputSet) {
+	if (command == PlejdBridge::Protocol::Command::kOutputSet) {
 		if (decoded[0] != 0U && extract_motion(decoded, length)) {
 			const auto *motion =
-				Plejd::DeviceMap::FindMotion(decoded[0]);
+				PlejdBridge::DeviceMap::FindMotion(decoded[0]);
 			if (motion != nullptr) {
 				plejd_matter_update_motion(decoded[0], true);
 				LOG_INF("Plejd motion detected room=\"%s\" device=\"%s\" "
@@ -373,9 +373,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 
 		if (extract_white_balance(decoded, length, &kelvin)) {
 			if (decoded[0] == 0U) {
-				for (size_t i = 0; i < Plejd::DeviceMap::DeviceCount(); i++) {
-					const Plejd::DeviceMap::Device *device =
-						Plejd::DeviceMap::DeviceAt(i);
+				for (size_t i = 0; i < PlejdBridge::DeviceMap::DeviceCount(); i++) {
+					const PlejdBridge::DeviceMap::Device *device =
+						PlejdBridge::DeviceMap::DeviceAt(i);
 
 					report_color_temperature(device->address,
 								 kelvin);
@@ -386,7 +386,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == Plejd::Protocol::Command::kEventFired) {
+	if (command == PlejdBridge::Protocol::Command::kEventFired) {
 		if (length < 7U) {
 			LOG_WRN("Short Plejd button event: %u bytes", length);
 			return -EMSGSIZE;
@@ -401,11 +401,11 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		if (!released && ButtonWasDoubleClicked(address, button)) {
 			LOG_INF("Plejd button event address=%u button=%u action=double_click",
 				address, button);
-			const Plejd::DeviceMap::SceneButton *scene_button =
-				Plejd::DeviceMap::FindSceneButton(address, button);
+			const PlejdBridge::DeviceMap::SceneButton *scene_button =
+				PlejdBridge::DeviceMap::FindSceneButton(address, button);
 			if (scene_button != nullptr) {
-				const Plejd::DeviceMap::Scene *scene =
-					Plejd::DeviceMap::FindScene(
+				const PlejdBridge::DeviceMap::Scene *scene =
+					PlejdBridge::DeviceMap::FindScene(
 						scene_button->scene_index);
 				plejd_matter_update_scene(
 					scene_button->scene_index, true);
@@ -420,9 +420,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		return 0;
 	}
 
-	if (command == Plejd::Protocol::Command::kGroupOutputState ||
-	    command == Plejd::Protocol::Command::kGroupOutputStateAndLevel ||
-	    command == Plejd::Protocol::Command::kOutputStateAndLevel) {
+	if (command == PlejdBridge::Protocol::Command::kGroupOutputState ||
+	    command == PlejdBridge::Protocol::Command::kGroupOutputStateAndLevel ||
+	    command == PlejdBridge::Protocol::Command::kOutputStateAndLevel) {
 		if (length < 6U) {
 			LOG_WRN("Short Plejd output-state event: %u bytes", length);
 			return -EMSGSIZE;
@@ -430,9 +430,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 
 		uint8_t address = decoded[0];
 		if (address == 0U) {
-			for (size_t i = 0; i < Plejd::DeviceMap::DeviceCount(); i++) {
-				const Plejd::DeviceMap::Device *device =
-					Plejd::DeviceMap::DeviceAt(i);
+			for (size_t i = 0; i < PlejdBridge::DeviceMap::DeviceCount(); i++) {
+				const PlejdBridge::DeviceMap::Device *device =
+					PlejdBridge::DeviceMap::DeviceAt(i);
 				if (device != nullptr && device->thermostat != 0U) {
 					ReportThermostatLastdata(device->address,
 								   decoded, command,
@@ -445,14 +445,14 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		bool on = decoded[5] != 0U;
 		bool dim_available =
-			command != Plejd::Protocol::Command::kGroupOutputState && length >= 8U;
+			command != PlejdBridge::Protocol::Command::kGroupOutputState && length >= 8U;
 		uint16_t dim = dim_available ?
 			static_cast<uint16_t>(decoded[7]) << 8 : 0U;
 
 		if (address == 0U) {
-			for (size_t i = 0; i < Plejd::DeviceMap::DeviceCount(); i++) {
-				const Plejd::DeviceMap::Device *device =
-					Plejd::DeviceMap::DeviceAt(i);
+			for (size_t i = 0; i < PlejdBridge::DeviceMap::DeviceCount(); i++) {
+				const PlejdBridge::DeviceMap::Device *device =
+					PlejdBridge::DeviceMap::DeviceAt(i);
 
 				ReportOutputState(device->address, on,
 						    dim_available, dim,

@@ -19,7 +19,7 @@ extern "C" void plejd_fuzz_network(const uint8_t *data, size_t size);
 namespace {
 
 size_t updateCount;
-Plejd::Crypto crypto;
+PlejdBridge::Crypto crypto;
 bt_gatt_write_params *writeParams;
 bt_gatt_read_params *readParams;
 
@@ -27,8 +27,8 @@ bt_conn *const connection = reinterpret_cast<bt_conn *>(0x1000);
 uint8_t pingValue;
 
 void CompleteFuzzAuth(const uint8_t *data, size_t size) {
-  Plejd::Auth auth;
-  const auto completedCallback = [](bt_conn *, int) {};
+  PlejdBridge::Auth auth;
+  const auto completedCallback = [](void *, bt_conn *, int) {};
   const size_t headerSize = std::min(size, size_t{1});
 
   writeParams = nullptr;
@@ -47,11 +47,11 @@ void CompleteFuzzAuth(const uint8_t *data, size_t size) {
   }
 
   size_t challengeSize = 0;
-  while (size != 0U && challengeSize < Plejd::Crypto::kKeySize) {
+  while (size != 0U && challengeSize < PlejdBridge::Crypto::kKeySize) {
     const size_t chunk =
         std::min<size_t>(1U + static_cast<size_t>(data[0] % 8U), size - 1U);
     const size_t accepted =
-        std::min(chunk, Plejd::Crypto::kKeySize - challengeSize);
+        std::min(chunk, PlejdBridge::Crypto::kKeySize - challengeSize);
     ++data;
     --size;
     readParams->func(connection, 0, readParams, data, accepted);
@@ -59,7 +59,7 @@ void CompleteFuzzAuth(const uint8_t *data, size_t size) {
     challengeSize += accepted;
     size -= accepted;
   }
-  if (challengeSize == Plejd::Crypto::kKeySize) {
+  if (challengeSize == PlejdBridge::Crypto::kKeySize) {
     readParams->func(connection, 0, readParams, nullptr, 0);
     if (writeParams == nullptr) {
       std::abort();
@@ -75,7 +75,7 @@ void CompleteFuzzAuth(const uint8_t *data, size_t size) {
   auth.Cancel(connection);
 }
 
-void HandleFrame(Plejd::State &state, uint8_t kind, const uint8_t *data,
+void HandleFrame(PlejdBridge::State &state, uint8_t kind, const uint8_t *data,
                  size_t size) {
   const size_t previousUpdates = updateCount;
   switch (kind % 6U) {
@@ -84,7 +84,7 @@ void HandleFrame(Plejd::State &state, uint8_t kind, const uint8_t *data,
     const int result =
         state.HandleLastdata(data,
                              static_cast<uint16_t>(std::min(
-                                 size, Plejd::Protocol::kLastdataMaxLength)),
+                                 size, PlejdBridge::Protocol::kLastdataMaxLength)),
                              buttonEvent);
     if (result != 0 && updateCount != previousUpdates) {
       std::abort();
@@ -100,7 +100,7 @@ void HandleFrame(Plejd::State &state, uint8_t kind, const uint8_t *data,
     break;
   }
   case 2: {
-    Plejd::ThermostatState thermostat;
+    PlejdBridge::ThermostatState thermostat;
     if (size != 0U) {
       thermostat.Decode(data[0], data + 1U, size - 1U);
     } else {
@@ -113,8 +113,8 @@ void HandleFrame(Plejd::State &state, uint8_t kind, const uint8_t *data,
     break;
   case 4: {
     bt_addr_le_t address{};
-    uint8_t output[Plejd::Protocol::kLastdataMaxLength]{};
-    const size_t length = std::min(size, Plejd::Protocol::kLastdataMaxLength);
+    uint8_t output[PlejdBridge::Protocol::kLastdataMaxLength]{};
+    const size_t length = std::min(size, PlejdBridge::Protocol::kLastdataMaxLength);
     address.type = BT_ADDR_LE_RANDOM;
     memcpy(address.a.val, data, std::min(length, sizeof(address.a.val)));
     if (crypto.CryptLastdata(&address, data, length, output) != 0) {
@@ -133,7 +133,7 @@ void HandleFrame(Plejd::State &state, uint8_t kind, const uint8_t *data,
 } // namespace
 
 extern "C" void plejd_fuzz_process(const uint8_t *data, size_t size) {
-  Plejd::State state;
+  PlejdBridge::State state;
   updateCount = 0;
   static bool initialized;
   if (!initialized) {
@@ -177,7 +177,7 @@ void plejd_matter_update_thermostat(uint8_t, int16_t, bool, int16_t, uint8_t,
 void plejd_matter_update_motion(uint8_t, bool) { ++updateCount; }
 void plejd_matter_update_scene(uint8_t, bool) { ++updateCount; }
 
-const std::array<uint8_t, 16> Plejd::Config::kCryptoKey = {
+const std::array<uint8_t, 16> PlejdBridge::Config::kCryptoKey = {
     0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
     0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf,
 };

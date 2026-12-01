@@ -4,6 +4,7 @@
 #include <zephyr/logging/log.h>
 
 #include "monitor.h"
+#include "plejd/discovery.h"
 
 namespace PlejdMatter {
 
@@ -31,7 +32,14 @@ public:
 			LOG_ERR("Plejd monitor initialization failed: %d", plejdErr);
 			return CHIP_ERROR_INTERNAL;
 		}
-		plejdErr = mDiscovery.Init(plejd_monitor_connected, plejd_monitor_disconnected);
+		plejdErr = mDiscovery.Init(
+			[](void *context, bt_conn *conn, const PlejdBridge::GattHandles *handles) {
+				static_cast<Monitor *>(context)->Connected(conn, handles);
+			},
+			[](void *context, bt_conn *conn, uint8_t reason) {
+				static_cast<Monitor *>(context)->Disconnected(conn, reason);
+			},
+			&mMonitor);
 		if (plejdErr != 0) {
 			LOG_ERR("Plejd discovery initialization failed: %d", plejdErr);
 			return CHIP_ERROR_INTERNAL;
@@ -46,6 +54,8 @@ public:
 		mBleAdvertisingStarted = true;
 		(void)StartDiscoveryWhenReady();
 	}
+
+	Monitor &GetMonitor() const { return mMonitor; }
 
 private:
 	int StartDiscoveryWhenReady()

@@ -66,7 +66,7 @@ UpdateRouter sUpdateRouter(sProviders, sThermostatProviders, sSceneProviders,
 PlejdGroupsCommandHandler *sGroupsCommandHandlers[kAddressCount]{};
 PlejdThermostatCommandHandler *sThermostatCommandHandlers[kAddressCount]{};
 Nrf::Matter::IdentifyCluster sIdentifyCluster(kAggregatorEndpointId, true);
-using MatterStartup = Startup<Plejd::Monitor, Plejd::Discovery>;
+using MatterStartup = Startup<PlejdBridge::Monitor, PlejdBridge::Discovery>;
 MatterStartup *sStartup;
 
 constexpr bool CountsFit(size_t deviceCount, size_t sceneCount,
@@ -99,9 +99,9 @@ void MotionClearHandler(struct k_work *work)
 
 CHIP_ERROR AddMappedDevices()
 {
-	const size_t deviceCount = Plejd::DeviceMap::DeviceCount();
-	const size_t sceneCount = Plejd::DeviceMap::SceneCount();
-	const size_t motionCount = Plejd::DeviceMap::MotionCount();
+	const size_t deviceCount = PlejdBridge::DeviceMap::DeviceCount();
+	const size_t sceneCount = PlejdBridge::DeviceMap::SceneCount();
+	const size_t motionCount = PlejdBridge::DeviceMap::MotionCount();
 	LOG_INF("Preparing %u Plejd outputs, %u scenes and %u motion sensors",
 		static_cast<unsigned int>(deviceCount),
 		static_cast<unsigned int>(sceneCount),
@@ -115,7 +115,7 @@ CHIP_ERROR AddMappedDevices()
 	uint8_t nextPairIndex = 0;
 	uint16_t lastEndpointId = 2;
 	for (size_t i = 0; i < deviceCount; ++i) {
-		const auto *entry = Plejd::DeviceMap::DeviceAt(i);
+		const auto *entry = PlejdBridge::DeviceMap::DeviceAt(i);
 		if (entry == nullptr ||
 		    !entry->Validate(lastEndpointId,
 				     sProviders[entry->address] != nullptr ||
@@ -143,7 +143,7 @@ CHIP_ERROR AddMappedDevices()
 					entry->max_heat_setpoint_centi);
 			auto *thermostatProvider =
 				chip::Platform::New<PlejdThermostatProvider>(
-					entry->address,
+					sStartup->GetMonitor(), entry->address,
 					entry->min_heat_setpoint_centi,
 					entry->max_heat_setpoint_centi);
 			device = thermostatDevice;
@@ -156,7 +156,7 @@ CHIP_ERROR AddMappedDevices()
 				entry->color_temp_min_mireds,
 				entry->color_temp_max_mireds);
 			auto *lightProvider = chip::Platform::New<PlejdOnOffProvider>(
-				entry->address, dimmable, tunableWhite);
+				sStartup->GetMonitor(), entry->address, dimmable, tunableWhite);
 			device = lightDevice;
 			provider = lightProvider;
 			deviceReady = lightDevice != nullptr && lightDevice->IsReady();
@@ -234,7 +234,7 @@ CHIP_ERROR AddMappedDevices()
 	}
 
 	for (size_t i = 0; i < sceneCount; ++i) {
-		const auto *scene = Plejd::DeviceMap::SceneAt(i);
+		const auto *scene = PlejdBridge::DeviceMap::SceneAt(i);
 		if (scene == nullptr ||
 		    !scene->Validate(lastEndpointId, sSceneProviders[scene->index] != nullptr)) {
 			LOG_ERR("Invalid or duplicate Plejd scene mapping at index %u",
@@ -249,7 +249,7 @@ CHIP_ERROR AddMappedDevices()
 		auto *sceneDevice = chip::Platform::New<PlejdSceneDevice>(
 			uniqueId, nodeLabel);
 		auto *sceneProvider =
-			chip::Platform::New<PlejdSceneProvider>(scene->index,
+			chip::Platform::New<PlejdSceneProvider>(sStartup->GetMonitor(), scene->index,
 						       ScenePulseResetHandler);
 		if (sceneDevice == nullptr || sceneProvider == nullptr ||
 		    !sceneDevice->IsReady()) {
@@ -278,7 +278,7 @@ CHIP_ERROR AddMappedDevices()
 	}
 
 	for (size_t i = 0; i < motionCount; ++i) {
-		const auto *motion = Plejd::DeviceMap::MotionAt(i);
+		const auto *motion = PlejdBridge::DeviceMap::MotionAt(i);
 		if (motion == nullptr ||
 		    !motion->Validate(lastEndpointId,
 				      sMotionProviders[motion->address] != nullptr)) {
@@ -355,7 +355,7 @@ CHIP_ERROR PostServerInit()
 
 } // namespace
 
-int plejd_matter_start(Plejd::Monitor &monitor, Plejd::Discovery &discovery)
+int plejd_matter_start(PlejdBridge::Monitor &monitor, PlejdBridge::Discovery &discovery)
 {
 	if (sStartup != nullptr) {
 		return -EALREADY;
@@ -388,10 +388,10 @@ int plejd_matter_start(Plejd::Monitor &monitor, Plejd::Discovery &discovery)
 	}
 }
 
-void plejd_matter_heartbeat(Plejd::Watchdog &watchdog)
+void plejd_matter_heartbeat(PlejdBridge::Watchdog &watchdog)
 {
 	CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
-		[](intptr_t context) { reinterpret_cast<Plejd::Watchdog *>(context)->MatterAlive(); },
+		[](intptr_t context) { reinterpret_cast<PlejdBridge::Watchdog *>(context)->MatterAlive(); },
 		reinterpret_cast<intptr_t>(&watchdog));
 	if (err != CHIP_NO_ERROR) {
 		LOG_WRN("Matter heartbeat scheduling failed: %" CHIP_ERROR_FORMAT, err.Format());

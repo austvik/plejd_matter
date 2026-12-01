@@ -18,8 +18,11 @@ struct Fake {
 	bool commissioned{};
 	int calls[5]{};
 	int count{};
-	Plejd::Discovery::ReadyCallback ready{};
-	Plejd::Discovery::DisconnectedCallback disconnected{};
+	PlejdBridge::Discovery::ReadyCallback ready{};
+	PlejdBridge::Discovery::DisconnectedCallback disconnected{};
+	void *context{};
+	int connectedCalls{};
+	int disconnectedCalls{};
 };
 
 Fake fake;
@@ -43,15 +46,18 @@ struct FakeMonitor {
 		fake.calls[fake.count++] = kMonitor;
 		return fake.monitorResult;
 	}
+	void Connected(bt_conn *, const PlejdBridge::GattHandles *) { ++fake.connectedCalls; }
+	void Disconnected(bt_conn *, uint8_t) { ++fake.disconnectedCalls; }
 };
 
 struct FakeDiscovery {
-	int Init(Plejd::Discovery::ReadyCallback ready,
-		 Plejd::Discovery::DisconnectedCallback disconnected)
+	int Init(PlejdBridge::Discovery::ReadyCallback ready,
+		 PlejdBridge::Discovery::DisconnectedCallback disconnected, void *context)
 	{
 		fake.calls[fake.count++] = kDiscoveryInit;
 		fake.ready = ready;
 		fake.disconnected = disconnected;
+		fake.context = context;
 		return fake.discoveryInitResult;
 	}
 
@@ -86,8 +92,11 @@ ZTEST(plejd_matter_startup, test_commissioned_startup_initializes_in_order)
 	zassert_equal(fake.calls[1], kMonitor);
 	zassert_equal(fake.calls[2], kDiscoveryInit);
 	zassert_equal(fake.calls[3], kDiscoveryStart);
-	zassert_equal(fake.ready, plejd_monitor_connected);
-	zassert_equal(fake.disconnected, plejd_monitor_disconnected);
+	zassert_equal(fake.context, &monitor);
+	fake.ready(fake.context, nullptr, nullptr);
+	fake.disconnected(fake.context, nullptr, 0);
+	zassert_equal(fake.connectedCalls, 1);
+	zassert_equal(fake.disconnectedCalls, 1);
 	startup.AdvertisingStarted();
 	zassert_equal(fake.count, 4);
 }

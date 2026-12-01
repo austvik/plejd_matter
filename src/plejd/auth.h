@@ -8,17 +8,17 @@
 
 #include "crypto.h"
 
-namespace Plejd {
+namespace PlejdBridge {
 
 class Auth {
 public:
-	using CompleteCallback = void (*)(struct bt_conn *conn, int status);
+	using CompleteCallback = void (*)(void *context, struct bt_conn *conn, int status);
 
 	Auth() = default;
 	Auth(const Auth &) = delete;
 	Auth &operator=(const Auth &) = delete;
-	int Start(struct bt_conn *conn, uint16_t auth_handle, uint16_t ping_handle,
-		  CompleteCallback complete);
+	[[nodiscard]] int Start(struct bt_conn *conn, uint16_t auth_handle,
+				uint16_t ping_handle, CompleteCallback complete, void *context = nullptr);
 	void Cancel(struct bt_conn *conn);
 
 private:
@@ -43,6 +43,7 @@ private:
 
 	struct bt_conn *mConn{};
 	CompleteCallback mComplete{};
+	void *mCompleteContext{};
 	uint16_t mAuthHandle{};
 	uint16_t mPingHandle{};
 	WriteStage mWriteStage{ WriteStage::None };
@@ -56,4 +57,4 @@ private:
 	uint8_t mPingValue{};
 };
 
-} // namespace Plejd
+} // namespace PlejdBridge

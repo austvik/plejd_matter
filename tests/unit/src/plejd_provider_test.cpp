@@ -20,11 +20,6 @@ static int fake_activate_scene(uint8_t);
 static void fake_update_scene(uint8_t, bool);
 static void fake_update_motion(uint8_t, bool);
 
-#define plejd_monitor_write_output fake_write_output
-#define plejd_monitor_write_color_temperature fake_write_color
-#define plejd_monitor_write_thermostat_setpoint fake_write_setpoint
-#define plejd_monitor_write_thermostat_mode fake_write_mode
-#define plejd_monitor_activate_scene fake_activate_scene
 #define plejd_matter_update_scene fake_update_scene
 #define plejd_matter_update_motion fake_update_motion
 
@@ -34,11 +29,6 @@ static void fake_update_motion(uint8_t, bool);
 #include "matter/plejd_matter_updates.h"
 #include "matter/plejd_thermostat_handler.h"
 
-#undef plejd_monitor_write_output
-#undef plejd_monitor_write_color_temperature
-#undef plejd_monitor_write_thermostat_setpoint
-#undef plejd_monitor_write_thermostat_mode
-#undef plejd_monitor_activate_scene
 #undef plejd_matter_update_scene
 #undef plejd_matter_update_motion
 
@@ -46,6 +36,21 @@ using namespace PlejdMatter;
 using Status = chip::Protocols::InteractionModel::Status;
 
 namespace {
+
+class FakeCommands : public PlejdBridge::CommandSink {
+public:
+	int WriteOutput(uint8_t address, bool on, bool setLevel, uint8_t level) override
+	{ return fake_write_output(address, on, setLevel, level); }
+	int WriteColorTemperature(uint8_t address, uint16_t mireds) override
+	{ return fake_write_color(address, mireds); }
+	int WriteThermostatSetpoint(uint8_t address, int16_t setpoint) override
+	{ return fake_write_setpoint(address, setpoint); }
+	int WriteThermostatMode(uint8_t address, uint8_t mode) override
+	{ return fake_write_mode(address, mode); }
+	int ActivateScene(uint8_t scene) override { return fake_activate_scene(scene); }
+};
+
+FakeCommands testCommands;
 
 struct Notification {
 	Nrf::BridgedDeviceDataProvider *provider;
@@ -87,6 +92,7 @@ struct ScheduledWork {
 ScheduledWork scheduled[8];
 size_t scheduled_count;
 CHIP_ERROR schedule_result;
+bool run_schedule_immediately;
 PlejdOnOffProvider *update_lights[UpdateRouter::kAddressCount];
 PlejdThermostatProvider *update_thermostats[UpdateRouter::kAddressCount];
 PlejdSceneProvider *update_scenes[UpdateRouter::kSceneCount];
@@ -108,6 +114,7 @@ void before_updates(void *)
 	memset(update_motions, 0, sizeof(update_motions));
 	scheduled_count = 0;
 	schedule_result = CHIP_NO_ERROR;
+	run_schedule_immediately = false;
 	matter_fake_reset();
 }
 
@@ -172,6 +179,10 @@ CHIP_ERROR chip::DeviceLayer::PlatformManager::ScheduleWork(void (*callback)(int
 {
 	if (schedule_result != CHIP_NO_ERROR) {
 		return schedule_result;
+	}
+	if (run_schedule_immediately) {
+		callback(context);
+		return CHIP_NO_ERROR;
 	}
 	zassert_true(scheduled_count < ARRAY_SIZE(scheduled));
 	scheduled[scheduled_count++] = { callback, context };
@@ -241,6 +252,28 @@ static void fake_update_motion(uint8_t address, bool occupied)
 
 ZTEST_SUITE(plejd_provider, NULL, NULL, before, NULL, NULL);
 
+ZTEST(plejd_provider, test_each_provider_uses_its_injected_command_sink)
+{
+	struct RecordingCommands : FakeCommands {
+		int writes{};
+		int WriteOutput(uint8_t, bool, bool, uint8_t) override
+		{
+			++writes;
+			return 0;
+		}
+	};
+	RecordingCommands first;
+	RecordingCommands second;
+	PlejdOnOffProvider lightA(first, 11, false, false);
+	PlejdOnOffProvider lightB(second, 12, false, false);
+	zassert_true(write(lightA, OnOff::Id, OnOff::Attributes::OnOff::Id, uint8_t{1}) == CHIP_NO_ERROR);
+	zassert_equal(first.writes, 1);
+	zassert_equal(second.writes, 0);
+	zassert_true(write(lightB, OnOff::Id, OnOff::Attributes::OnOff::Id, uint8_t{1}) == CHIP_NO_ERROR);
+	zassert_equal(first.writes, 1);
+	zassert_equal(second.writes, 1);
+}
+
 ZTEST(plejd_provider, test_monitor_errors_map_to_matter_errors)
 {
 	zassert_true(MapMonitorError(0) == CHIP_NO_ERROR);
@@ -254,7 +287,7 @@ ZTEST(plejd_provider, test_monitor_errors_map_to_matter_errors)
 
 ZTEST(plejd_provider, test_light_writes_forward_and_preserve_on_state_on_error)
 {
-	PlejdOnOffProvider light(11, true, true);
+	PlejdOnOffProvider light(testCommands, 11, true, true);
 	zassert_true(light.UpdateState(OnOff::Id, OnOff::Attributes::OnOff::Id, nullptr) ==
 		     CHIP_ERROR_INVALID_ARGUMENT);
 	zassert_true(write(light, OnOff::Id, OnOff::Attributes::OnOff::Id, uint8_t{1}) ==
@@ -279,7 +312,7 @@ ZTEST(plejd_provider, test_light_writes_forward_and_preserve_on_state_on_error)
 
 ZTEST(plejd_provider, test_light_level_scales_to_plejd_range)
 {
-	PlejdOnOffProvider light(11, true, false);
+	PlejdOnOffProvider light(testCommands, 11, true, false);
 	const uint8_t matterLevels[] = { 0, 127, 254 };
 	const uint8_t plejdLevels[] = { 0, 127, 255 };
 
@@ -294,7 +327,7 @@ ZTEST(plejd_provider, test_light_level_scales_to_plejd_range)
 
 ZTEST(plejd_provider, test_light_capabilities_and_notifications)
 {
-	PlejdOnOffProvider light(11, false, false);
+	PlejdOnOffProvider light(testCommands, 11, false, false);
 	zassert_true(write(light, LevelControl::Id, LevelControl::Attributes::CurrentLevel::Id,
 			   uint8_t{100}) == CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE);
 	zassert_true(write(light, ColorControl::Id,
@@ -312,7 +345,7 @@ ZTEST(plejd_provider, test_light_capabilities_and_notifications)
 			    BridgedDeviceBasicInformation::Attributes::Reachable::Id);
 	zassert_false(value_at<bool>(1));
 
-	PlejdOnOffProvider dimmer(12, true, true);
+	PlejdOnOffProvider dimmer(testCommands, 12, true, true);
 	dimmer.SetState(true, true, 100);
 	dimmer.SetColorTemperature(320);
 	zassert_equal(calls.count, 5);
@@ -325,7 +358,7 @@ ZTEST(plejd_provider, test_light_capabilities_and_notifications)
 
 ZTEST(plejd_provider, test_scene_activation_failure_and_pulse)
 {
-	PlejdSceneProvider scene(7, pulse_handler);
+	PlejdSceneProvider scene(testCommands, 7, pulse_handler);
 	zassert_true(scene.UpdateState(OnOff::Id, OnOff::Attributes::OnOff::Id, nullptr) ==
 		     CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE);
 	calls.result = -ENOENT;
@@ -353,7 +386,7 @@ ZTEST(plejd_provider, test_scene_activation_failure_and_pulse)
 
 ZTEST(plejd_provider, test_scene_pulse_is_scheduled_and_cancelled)
 {
-	PlejdSceneProvider scene(7, recording_pulse_handler);
+	PlejdSceneProvider scene(testCommands, 7, recording_pulse_handler);
 	k_sem_reset(&pulse_sem);
 	pulse_work = nullptr;
 	scene.SetState(true);
@@ -370,7 +403,7 @@ ZTEST(plejd_provider, test_scene_pulse_is_scheduled_and_cancelled)
 
 ZTEST(plejd_provider, test_thermostat_writes_validate_and_forward)
 {
-	PlejdThermostatProvider thermostat(36, 1500, 2700);
+	PlejdThermostatProvider thermostat(testCommands, 36, 1500, 2700);
 	zassert_true(thermostat.UpdateState(Thermostat::Id,
 		     Thermostat::Attributes::SystemMode::Id, nullptr) == CHIP_ERROR_INVALID_ARGUMENT);
 	zassert_true(write(thermostat, Thermostat::Id,
@@ -404,7 +437,7 @@ ZTEST(plejd_provider, test_thermostat_writes_validate_and_forward)
 
 ZTEST(plejd_provider, test_thermostat_state_and_adjustment)
 {
-	PlejdThermostatProvider thermostat(36, 1500, 2700);
+	PlejdThermostatProvider thermostat(testCommands, 36, 1500, 2700);
 	thermostat.SetState(2150, true, 2300, 0, true, true);
 	zassert_equal(calls.count, 5);
 	expect_notification(0, Thermostat::Id, Thermostat::Attributes::LocalTemperature::Id);
@@ -430,7 +463,7 @@ ZTEST(plejd_provider, test_thermostat_state_and_adjustment)
 
 ZTEST(plejd_provider, test_thermostat_mode_conversion)
 {
-	PlejdThermostatProvider thermostat(36, 1500, 2700);
+	PlejdThermostatProvider thermostat(testCommands, 36, 1500, 2700);
 	zassert_true(write(thermostat, Thermostat::Id, Thermostat::Attributes::SystemMode::Id,
 			   uint8_t{0}) == CHIP_NO_ERROR);
 	zassert_equal(calls.mode, 0);
@@ -458,7 +491,7 @@ ZTEST_SUITE(plejd_thermostat_handler, NULL, NULL, before, NULL, NULL);
 
 ZTEST(plejd_thermostat_handler, test_registration_targets_endpoint_and_propagates_error)
 {
-	PlejdThermostatProvider provider(36, 1500, 2700);
+	PlejdThermostatProvider provider(testCommands, 36, 1500, 2700);
 	PlejdThermostatCommandHandler handler(12, &provider);
 	auto &registry = chip::app::CommandHandlerInterfaceRegistry::Instance();
 	registry.result = CHIP_ERROR_INCORRECT_STATE;
@@ -472,7 +505,7 @@ ZTEST(plejd_thermostat_handler, test_registration_targets_endpoint_and_propagate
 
 ZTEST(plejd_thermostat_handler, test_heat_adjustment_is_forwarded_and_clamped)
 {
-	PlejdThermostatProvider provider(36, 1500, 2700);
+	PlejdThermostatProvider provider(testCommands, 36, 1500, 2700);
 	PlejdThermostatCommandHandler handler(12, &provider);
 	Thermostat::Commands::SetpointRaiseLower::DecodableType request{};
 	request.mode = Thermostat::SetpointRaiseLowerModeEnum::kHeat;
@@ -493,7 +526,7 @@ ZTEST(plejd_thermostat_handler, test_heat_adjustment_is_forwarded_and_clamped)
 
 ZTEST(plejd_thermostat_handler, test_unsupported_modes_and_failed_write)
 {
-	PlejdThermostatProvider provider(36, 1500, 2700);
+	PlejdThermostatProvider provider(testCommands, 36, 1500, 2700);
 	PlejdThermostatCommandHandler handler(12, &provider);
 	Thermostat::Commands::SetpointRaiseLower::DecodableType request{};
 	chip::app::ConcreteCommandPath path{ 12, Thermostat::Id,
@@ -526,7 +559,7 @@ ZTEST(plejd_thermostat_handler, test_unsupported_modes_and_failed_write)
 
 ZTEST(plejd_thermostat_handler, test_unrelated_command_is_not_handled)
 {
-	PlejdThermostatProvider provider(36, 1500, 2700);
+	PlejdThermostatProvider provider(testCommands, 36, 1500, 2700);
 	PlejdThermostatCommandHandler handler(12, &provider);
 	Thermostat::Commands::SetpointRaiseLower::DecodableType request{};
 	chip::app::ConcreteCommandPath path{ 12, Thermostat::Id, 99 };
@@ -542,7 +575,7 @@ ZTEST_SUITE(plejd_matter_updates, NULL, NULL, before_updates, NULL, NULL);
 
 ZTEST(plejd_matter_updates, test_light_updates_are_copied_and_dispatched_in_order)
 {
-	PlejdOnOffProvider light(255, true, true);
+	PlejdOnOffProvider light(testCommands, 255, true, true);
 	update_lights[255] = &light;
 	LightUpdate update{ 255, LightState{ true, 100, true }, 320 };
 	zassert_equal(update_router.ScheduleUpdate(update), 0);
@@ -567,10 +600,10 @@ ZTEST(plejd_matter_updates, test_light_updates_are_copied_and_dispatched_in_orde
 
 ZTEST(plejd_matter_updates, test_reachability_broadcast)
 {
-	PlejdOnOffProvider light(1, false, false);
-	PlejdOnOffProvider other(255, false, false);
-	PlejdThermostatProvider thermostat(2, 1500, 2700);
-	PlejdSceneProvider scene(255, pulse_handler);
+	PlejdOnOffProvider light(testCommands, 1, false, false);
+	PlejdOnOffProvider other(testCommands, 255, false, false);
+	PlejdThermostatProvider thermostat(testCommands, 2, 1500, 2700);
+	PlejdSceneProvider scene(testCommands, 255, pulse_handler);
 	PlejdMotionProvider motion(46, pulse_handler);
 	update_lights[1] = &light;
 	update_lights[255] = &other;
@@ -595,7 +628,7 @@ ZTEST(plejd_matter_updates, test_reachability_broadcast)
 
 ZTEST(plejd_matter_updates, test_color_update_does_not_change_light_state)
 {
-	PlejdOnOffProvider light(29, true, true);
+	PlejdOnOffProvider light(testCommands, 29, true, true);
 	update_lights[29] = &light;
 	zassert_equal(update_router.ScheduleUpdate(
 		LightUpdate{ 29, LightState{ true, 0, false }, std::nullopt }), 0);
@@ -643,8 +676,8 @@ ZTEST(plejd_matter_updates, test_motion_updates_and_clear)
 
 ZTEST(plejd_matter_updates, test_thermostat_and_scene_dispatch_and_missing_entries)
 {
-	PlejdThermostatProvider thermostat(36, 1500, 2700);
-	PlejdSceneProvider scene(7, pulse_handler);
+	PlejdThermostatProvider thermostat(testCommands, 36, 1500, 2700);
+	PlejdSceneProvider scene(testCommands, 7, pulse_handler);
 	update_thermostats[36] = &thermostat;
 	update_scenes[7] = &scene;
 	ThermostatUpdate thermostatUpdate{ 36, 2150, true, 2300, 0, true, true };
@@ -679,7 +712,7 @@ ZTEST(plejd_matter_updates, test_thermostat_and_scene_dispatch_and_missing_entri
 
 ZTEST(plejd_matter_updates, test_scene_pulse_is_routed_to_owner)
 {
-	PlejdSceneProvider scene(7, recording_pulse_handler);
+	PlejdSceneProvider scene(testCommands, 7, recording_pulse_handler);
 	update_scenes[7] = &scene;
 	k_work_delayable unrelated{};
 	zassert_false(update_router.HandleScenePulseReset(&unrelated));
@@ -708,6 +741,14 @@ ZTEST(plejd_matter_updates, test_allocation_and_scheduling_failures_release_memo
 	matter_fake_fail_alloc(false);
 	schedule_result = CHIP_ERROR_INTERNAL;
 	zassert_equal(update_router.ScheduleUpdate(update), -EIO);
+	zassert_equal(scheduled_count, 0);
+	zassert_equal(matter_fake_live_allocations(), 0);
+}
+
+ZTEST(plejd_matter_updates, test_callback_can_complete_before_schedule_returns)
+{
+	run_schedule_immediately = true;
+	zassert_equal(update_router.ScheduleUpdate(ReachabilityUpdate{ false }), 0);
 	zassert_equal(scheduled_count, 0);
 	zassert_equal(matter_fake_live_allocations(), 0);
 }

@@ -3,7 +3,7 @@
 #include <optional>
 #include <stdint.h>
 
-namespace Plejd {
+namespace PlejdBridge {
 
 class ColorTemperature {
 public:
@@ -39,7 +39,7 @@ private:
 		if (value == 0U) {
 			return 0U;
 		}
-		const uint32_t converted = (1000000U + static_cast<uint32_t>(value) / 2U) /
+		const uint32_t converted = (1'000'000U + static_cast<uint32_t>(value) / 2U) /
 					   value;
 		if (converted > UINT16_MAX) {
 			return std::nullopt;
@@ -51,4 +51,4 @@ private:
 	uint16_t mMireds;
 };
 
-} // namespace Plejd
+} // namespace PlejdBridge

@@ -120,12 +120,12 @@ public:
 						     sizeof(mLocalTemperatureCenti),
 						     buffer, maxReadLength);
 			case TemperatureMeasurement::Attributes::MinMeasuredValue::Id: {
-				const int16_t minimum = -27315;
+				const int16_t minimum = -27'315;
 				return CopyAttribute(&minimum, sizeof(minimum), buffer,
 						     maxReadLength);
 			}
 			case TemperatureMeasurement::Attributes::MaxMeasuredValue::Id: {
-				const int16_t maximum = 32766;
+				const int16_t maximum = 32'766;
 				return CopyAttribute(&maximum, sizeof(maximum), buffer,
 						     maxReadLength);
 			}

@@ -36,5 +36,5 @@ ZTEST(plejd_thermostat_setpoint, test_setpoint_adjust_is_clamped)
 	const ThermostatSetpoint range(1500, 2700);
 	zassert_equal(range.Adjust(2650, 127), 2700);
 	zassert_equal(range.Adjust(1550, -128), 1500);
-	zassert_equal(ThermostatSetpoint(1500, 32767).Adjust(32000, 127), 32767);
+	zassert_equal(ThermostatSetpoint(1500, 32'767).Adjust(32'000, 127), 32'767);
 }

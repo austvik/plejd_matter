@@ -2,7 +2,7 @@
 
 #include "plejd_thermostat.h"
 
-int Plejd::ThermostatState::Decode(uint8_t encoded_state, const uint8_t *payload,
+int PlejdBridge::ThermostatState::Decode(uint8_t encoded_state, const uint8_t *payload,
 				   size_t payload_length)
 {
 	if (payload == nullptr || payload_length < 2U) {

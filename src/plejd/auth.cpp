@@ -12,13 +12,13 @@
 
 LOG_MODULE_REGISTER(plejd_auth, LOG_LEVEL_INF);
 
-void Plejd::Auth::WriteComplete(struct bt_conn *conn, uint8_t err,
+void PlejdBridge::Auth::WriteComplete(struct bt_conn *conn, uint8_t err,
 				struct bt_gatt_write_params *params)
 {
 	CONTAINER_OF(params, Auth, mWriteParams)->OnWriteComplete(conn, err, params);
 }
 
-uint8_t Plejd::Auth::ReadComplete(struct bt_conn *conn, uint8_t err,
+uint8_t PlejdBridge::Auth::ReadComplete(struct bt_conn *conn, uint8_t err,
 				  struct bt_gatt_read_params *params,
 				  const void *data, uint16_t length)
 {
@@ -26,13 +26,15 @@ uint8_t Plejd::Auth::ReadComplete(struct bt_conn *conn, uint8_t err,
 								      data, length);
 }
 
-void Plejd::Auth::Finish(int status)
+void PlejdBridge::Auth::Finish(int status)
 {
 	struct bt_conn *conn = mConn;
 	CompleteCallback complete = mComplete;
+	void *context = mCompleteContext;
 
 	mConn = nullptr;
 	mComplete = nullptr;
+	mCompleteContext = nullptr;
 	mWriteStage = WriteStage::None;
 	mReadStage = ReadStage::None;
 	mReadBufferLength = 0;
@@ -40,11 +42,11 @@ void Plejd::Auth::Finish(int status)
 	memset(mAuthResponseValue, 0, sizeof(mAuthResponseValue));
 
 	if (complete != nullptr) {
-		complete(conn, status);
+		complete(context, conn, status);
 	}
 }
 
-int Plejd::Auth::CalculateResponse(
+int PlejdBridge::Auth::CalculateResponse(
 	const uint8_t challenge[Crypto::kKeySize],
 	uint8_t response[Crypto::kKeySize])
 {
@@ -72,7 +74,7 @@ int Plejd::Auth::CalculateResponse(
 	return 0;
 }
 
-void Plejd::Auth::OnWriteComplete(struct bt_conn *conn, uint8_t err,
+void PlejdBridge::Auth::OnWriteComplete(struct bt_conn *conn, uint8_t err,
 				   struct bt_gatt_write_params *params)
 {
 	WriteStage completed_stage = mWriteStage;
@@ -119,7 +121,7 @@ void Plejd::Auth::OnWriteComplete(struct bt_conn *conn, uint8_t err,
 	}
 }
 
-int Plejd::Auth::StartWrite(uint16_t handle, const uint8_t *data, uint16_t length,
+int PlejdBridge::Auth::StartWrite(uint16_t handle, const uint8_t *data, uint16_t length,
 			    WriteStage stage)
 {
 	mWriteParams = {
@@ -138,7 +140,7 @@ int Plejd::Auth::StartWrite(uint16_t handle, const uint8_t *data, uint16_t lengt
 	return err;
 }
 
-uint8_t Plejd::Auth::OnReadComplete(struct bt_conn *conn, uint8_t err,
+uint8_t PlejdBridge::Auth::OnReadComplete(struct bt_conn *conn, uint8_t err,
 				    struct bt_gatt_read_params *params,
 				    const void *data, uint16_t length)
 {
@@ -211,7 +213,7 @@ uint8_t Plejd::Auth::OnReadComplete(struct bt_conn *conn, uint8_t err,
 	return BT_GATT_ITER_STOP;
 }
 
-int Plejd::Auth::StartRead(uint16_t handle, ReadStage stage)
+int PlejdBridge::Auth::StartRead(uint16_t handle, ReadStage stage)
 {
 	mReadParams = {
 		.func = ReadComplete,
@@ -233,8 +235,8 @@ int Plejd::Auth::StartRead(uint16_t handle, ReadStage stage)
 	return err;
 }
 
-int Plejd::Auth::Start(struct bt_conn *conn, uint16_t auth_handle,
-		       uint16_t ping_handle, CompleteCallback complete)
+int PlejdBridge::Auth::Start(struct bt_conn *conn, uint16_t auth_handle,
+		       uint16_t ping_handle, CompleteCallback complete, void *context)
 {
 	if (conn == nullptr || auth_handle == 0U || ping_handle == 0U ||
 	    complete == nullptr) {
@@ -248,6 +250,7 @@ int Plejd::Auth::Start(struct bt_conn *conn, uint16_t auth_handle,
 	mAuthHandle = auth_handle;
 	mPingHandle = ping_handle;
 	mComplete = complete;
+	mCompleteContext = context;
 	LOG_INF("Starting Plejd GATT authentication");
 
 	int err = StartWrite(mAuthHandle, &mAuthStartValue,
@@ -255,11 +258,12 @@ int Plejd::Auth::Start(struct bt_conn *conn, uint16_t auth_handle,
 	if (err) {
 		mConn = nullptr;
 		mComplete = nullptr;
+		mCompleteContext = nullptr;
 	}
 	return err;
 }
 
-void Plejd::Auth::Cancel(struct bt_conn *conn)
+void PlejdBridge::Auth::Cancel(struct bt_conn *conn)
 {
 	if (conn != mConn) {
 		return;
@@ -267,6 +271,7 @@ void Plejd::Auth::Cancel(struct bt_conn *conn)
 
 	mConn = nullptr;
 	mComplete = nullptr;
+	mCompleteContext = nullptr;
 	mWriteStage = WriteStage::None;
 	mReadStage = ReadStage::None;
 	mReadBufferLength = 0;
