@@ -1,6 +1,6 @@
-# Plejd Matter Gateway
+# Plejd Matter Bridge
 
-A gateway that reads and controls Plejd Bluetooth Mesh lights, supported
+A bridge that reads and controls Plejd Bluetooth Mesh lights, supported
 non-PWM thermostats, and configured motion sensors through Matter. Mapped
 lights support On/Off; outputs
 marked dimmable by Plejd also expose brightness control. Tunable-white outputs
@@ -29,16 +29,7 @@ triggers.
 - nRF7002-EBII
 - Nordic Connect SDK (NCS) v3.4.2
 
-## Development plan
-
-1. Set up and verify the NCS development project for the target hardware.
-2. Discover Plejd devices over BLE and read light state using pyplejd's
-   BLE-protocol reference (without its cloud code).
-3. Expose mapped light state and Plejd connection reachability through Matter.
-4. Implement and hardware-verify Matter On/Off, brightness, and tunable-white
-   color-temperature control for mapped light outputs.
-5. [x] Expose supported Plejd thermostats through Matter and verify their state
-   and controls on hardware.
+## Bridge functionality
 
 The firmware scans for BLE advertisers named `P mesh`, trying another device
 if a connection attempt fails. It authenticates with `PLEJD_CRYPTO_KEY`,
@@ -55,8 +46,7 @@ output. Plejd scenes are bridged as On/Off Light devices (Matter device type
 `0x0100`), so Apple Home presents them as lights rather than power outlets. The
 On command activates the mapped Plejd scene, and incoming Plejd LastData scene
 events and configured button double-clicks briefly update the endpoint state.
-Matter On commands for Nede and NedeAv are hardware-verified. The bridge
-reports state changes and Plejd connection reachability, and supports Wi-Fi
+The bridge reports state changes and Plejd connection reachability, and supports Wi-Fi
 commissioning through the nRF7002.
 Outputs with Plejd's `DIM` trait expose Matter Level Control. Outputs
 with both Plejd's `DIM` and
@@ -77,18 +67,15 @@ and the stable bridge ID as the serial number; diagnostics do not include the
 physical product model or serial number.
 Light commissioning, state reporting, and controls have been verified on
 hardware with `chip-tool` and Apple Home. Thermostat endpoints appear in Apple
-Home, and setpoint changes are reflected on the wall thermostat. Apple Home
-previously discovered
-34 bridged light accessories,
-and a physical Plejd switch update was reflected in the app. On/Off works in
+Home, and setpoint changes are reflected on the wall thermostat. A physical
+Plejd switch update was reflected in Apple Home. On/Off works in
 both directions. After initializing dynamic
 Level Control server state, Apple Home slider requests now reach Plejd with
 their brightness values preserved, and dimming works on hardware. Tunable-white
 control converts Matter mireds to the Kelvin expected by Plejd's white-balance
 command. Apple Home hardware testing confirms color-temperature changes now
 work without turning the light off. On connection, the bridge requests the
-initial tunable-white temperature from each `TEMP` output. The startup query was
-tested with the tunable-white light at Plejd address 29. The disabled bridge
+initial tunable-white temperature from each `TEMP` output. The disabled bridge
 placeholder uses Matter light types so the generated command dispatcher
 includes Level Control and Color Control;
 Apple Home's `MoveToLevelWithOnOff` command was previously rejected as an unknown Level
@@ -98,38 +85,33 @@ are bounded by the generated Matter attribute buffer size to prevent endpoint
 registration failures.
 Unrelated BLE advertisers are ignored.
 
+## Motion sensors
+
+Active configured motion inputs are exposed as Matter Occupancy Sensing
+endpoints. WMS-01 motion-source events have been observed directly. For a
+sensor such as CCL-01 whose input shares an address with its attached output,
+occupancy is inferred from that output's state; manual changes to the output
+can therefore also trigger occupancy. Occupancy clears when the attached
+output turns off, or after 75 seconds without a new motion event.
+
+The bright/dark threshold and raw battery value are not exposed because their
+values cannot be mapped reliably to Matter illuminance or battery percentage.
+Motion events are received through the connected powered mesh node, so motion
+devices do not need to be BLE connection targets or have Plejd power adapters.
+
 ## Unsupported device types and protocol features
 
 The following pyplejd capabilities are not exposed by this bridge:
 
 - **Covers and blinds:** Plejd window-control position, direction, stop, and
-  tilt mini-packages are not implemented. This installation currently reports
-  no coverable devices.
+  tilt mini-packages are not implemented.
 - **PWM-regulated thermostats:** only non-PWM temperature regulation is
-  supported. PWM duty commands and limits are deliberately not generated for
-  the current installation, which has no PWM thermostats.
+  supported. PWM duty commands and limits are not implemented.
 - **Ambient light as a sensor:** pyplejd can receive a bright/dark threshold
   from a motion-sensor event, but no numeric lux value is reliably available
   through the implemented path.
 - **Contact sensors:** the current pyplejd model has no Plejd door/window
-  contact-sensor device class, and none are present in the current
-  diagnostics.
-
-The current installation contains one active WMS-01 and one active CCL-01
-motion input. WMS-01 emits motion-source LastData mini-packages, while CCL-01
-uses the state of its attached output to indicate activity. Both are exposed as
-Matter Occupancy Sensing endpoints. Occupancy clears when an attached CCL-01
-output turns off, or after 75 seconds without a new motion event. The
-bright/dark threshold and raw battery value are not exposed because their
-values cannot be mapped reliably to Matter illuminance or battery percentage.
-These events are received through the connected powered mesh node, so the
-motion devices do not need to be BLE connection targets or have Plejd power
-adapters.
-
-GWY-01 is not a distinct Plejd protocol device in pyplejd. “Gateway” there
-means whichever powered mesh node the BLE client selected as its connection
-point. The Matter bridge therefore does not expose a GWY-01 endpoint or obtain
-special telemetry from it.
+  contact-sensor device class; the bridge does not expose them.
 
 The bridge polls Plejd light level every five seconds and disconnects when a
 queued poll fails, so this already acts as a stronger connectivity heartbeat
@@ -138,38 +120,8 @@ characteristic responsiveness, but is redundant for normal liveness while the
 state poll succeeds and would add BLE traffic. Plejd time synchronization is
 not implemented.
 
-## Firmware modules
-
-`plejd/discovery.cpp` scans for Plejd advertisers and discovers GATT characteristics.
-`plejd/auth.cpp` handles the challenge-response handshake, while `plejd/crypto.cpp` contains
-LastData cryptography and `plejd/uuids.h` the Plejd UUIDs. `device_map.cpp` exposes the generated
-device and room mapping. `scripts/generate_plejd_config.py` generates the C++
-configuration source and device-map header from local Plejd data.
-`plejd/plejd_state.cpp` decodes light-level and LastData
-notifications, tracks per-device state and forwards changes to Matter.
-`plejd/monitor.cpp` handles polling, subscriptions, and queued encrypted light and
-thermostat controls;
-`plejd/plejd_thermostat.cpp` decodes thermostat state;
-`matter/plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
-`matter/plejd_matter_startup.h` coordinates bridge, monitor and discovery startup;
-Mapped devices and scenes validate their own configuration. Thermostat setpoint calculations live in
-`matter/plejd_thermostat_setpoint.h`. The Matter
-device classes live under `matter/` in `plejd_light_device.h`, `plejd_scene_device.h` and
-`plejd_thermostat_device.h`, and their endpoint definitions in
-`plejd_matter_endpoints.h/.cpp`. Their providers live in
-`plejd_light_provider.h`, `plejd_scene_provider.h` and
-`plejd_thermostat_provider.h`. `plejd_matter_updates.h` schedules and routes
-state updates to those providers. Groups and thermostat commands are handled
-in `plejd_groups_handler.h` and `plejd_thermostat_handler.h`.
-`watchdog.cpp` runs a hardware-backed task watchdog (30 s timeout) that resets
-the SoC if the system work queue or the Matter thread stops responding.
-`main.cpp` initializes the crypto module and starts the Matter event loop. The
-build generates the crypto key and device map as separate files from local
-configuration.
-
 ## Backlog
 
-- Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests: endpoint creation and Matter server integration
   in `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
 
@@ -190,7 +142,8 @@ secrets and private identifiers.
 
 ## Local environment settings
 
-The ignored `.env.local` file can contain these settings:
+Create the ignored `.env.local` file with `PLEJD_CRYPTO_KEY`; it is required
+for the firmware build. The other settings below are not required.
 
 | Setting | Use |
 | --- | --- |
@@ -206,8 +159,9 @@ do not share build artifacts containing it.
 ## Build setup
 
 The SDK submodule is pinned to NCS v3.4.2, which supports the nRF54LM20 DK with
-the nRF7002-EB II. The build reads local environment settings as described
-above and device/room mappings from the ignored `config_entry-plejd.json`.
+the nRF7002-EB II. The build requires the local environment settings described
+above and reads device/room mappings from `config_entry-plejd.json`. This
+diagnostics file is required for the build and is ignored by Git.
 Matter factory data currently uses the NCS
 development credentials and must be replaced before production deployment.
 The Wi-Fi interface uses `plejd-matter-bridge` as its DHCP hostname; Matter
@@ -271,10 +225,33 @@ Matter headers need a full C++ standard library that the `native_sim` test
 build does not have. The cluster and attribute IDs and cluster enums are the
 real Matter headers.
 
+## Fuzz testing
+
+The native libFuzzer target exercises Plejd parsing, authentication and
+cryptography, plus Matter provider callbacks, using synthetic inputs.
+It uses AddressSanitizer and UndefinedBehaviorSanitizer and does not require
+hardware or local Plejd configuration. It does not fuzz the Matter SDK's
+network or protocol decoding.
+
+With the west workspace initialized and host Clang with libFuzzer on `PATH`:
+
+```sh
+export ZEPHYR_BASE="$PWD/zephyr"
+export ZEPHYR_TOOLCHAIN_VARIANT=host/llvm
+west build -b native_sim/native/64 tests/fuzz -d build-fuzz
+python3 tests/fuzz/make_corpus.py /tmp/plejd-fuzz-corpus
+ASAN_OPTIONS=detect_leaks=0 \
+  build-fuzz/fuzz/zephyr/zephyr.exe \
+  -runs=100000 -max_len=256 /tmp/plejd-fuzz-corpus
+```
+
+See the [fuzz-testing skill](.github/skills/fuzz-testing/SKILL.md) for
+replaying failures and further details.
+
 ## Testing with chip-tool
 
 `chip-tool` is a Matter controller command-line utility. Run it on a Linux host
-with a Bluetooth adapter; the host and gateway must be able to join the same
+with a Bluetooth adapter; the host and bridge must be able to join the same
 Wi-Fi network. Install or build `chip-tool` separately and check the syntax for
 your version with `chip-tool pairing ble-wifi --help`.
 
@@ -283,16 +260,6 @@ the log provides a QR payload, decode it with
 `chip-tool payload parse-setup-payload '<payload>'` to find the setup PIN and
 long discriminator. These values belong to that device's current firmware
 onboarding data; do not assume they are the same across devices or builds.
-
-**Safety note:** Plejd lights have been observed toggling during earlier
-commissioning experiments. Initial commissioning and Apple Home multi-admin
-setup have since succeeded, with live state reporting verified. The cause of
-the earlier toggling is unknown; avoid factory-resetting or repeating
-commissioning unnecessarily.
-
-When it is safe to commission, use the gateway's current Matter setup PIN and
-discriminator from its onboarding payload. Replace the example values below
-with the gateway's actual values and your Wi-Fi credentials:
 
 ```sh
 chip-tool pairing ble-wifi 1234 "YOUR_WIFI_SSID" "YOUR_WIFI_PASSWORD" \
@@ -304,10 +271,10 @@ When adding this development device to Apple Home, it may be marked
 credentials. For this trusted test DK, choose **Add Anyway** to continue. This
 does not make the device certified; do not use these credentials for production.
 
-`1234` is the Matter node ID assigned to the gateway during commissioning;
+`1234` is the Matter node ID assigned to the bridge during commissioning;
 choose a different unused ID if needed. After commissioning, you do not need
 to pair again for reads. Continue using the same target node ID (`1234`). Read
-the gateway's vendor name to verify connectivity, then inspect the aggregator
+the bridge's vendor name to verify connectivity, then inspect the aggregator
 endpoint's parts list (`1`) to find bridged endpoints:
 
 ```sh
@@ -328,7 +295,7 @@ color-temperature ranges expose Matter color-temperature control.
 
 ### Apple Home multi-admin test
 
-To add an already-commissioned gateway to Apple Home without removing its
+To add an already-commissioned bridge to Apple Home without removing its
 `chip-tool` fabric, open a basic commissioning window from `chip-tool`:
 
 ```sh
@@ -338,7 +305,7 @@ chip-tool pairing open-commissioning-window 1234 0 300 1000 3840
 The window remains open for five minutes and uses the original setup QR code.
 Scan it in Apple Home while the window is open. The development firmware may be
 marked **Uncertified** because it uses Nordic development Matter credentials;
-for a trusted test DK, choose **Add Anyway**. Apple Home discovered 34
+for a trusted test DK, choose **Add Anyway**. Apple Home discovered bridged
 accessories in the verified test, and changing a physical Plejd switch updated
 the corresponding state in Apple Home. On/Off works in both directions.
 Brightness control works after adding dynamic Level Control initialization.
