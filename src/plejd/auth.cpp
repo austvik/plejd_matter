@@ -7,7 +7,6 @@
 #include <zephyr/random/random.h>
 
 #include "auth.h"
-#include "plejd.h"
 #include "crypto.h"
 
 extern "C" {

@@ -10,7 +10,7 @@
 #include "auth.h"
 #include "crypto.h"
 #include "discovery.h"
-#include "plejd.h"
+#include "protocol.h"
 #include "plejd_state.h"
 
 namespace Plejd {
@@ -150,7 +150,8 @@ private:
 	struct bt_gatt_subscribe_params lastdata_subscribe_params{};
 	uint8_t lightlevel_poll_value = 0x01;
 	static constexpr uint8_t button_poll_payload[] = {
-		0x00, 0x01, 0x10, 0x00, Plejd::Protocol::kCmdEventPrepare,
+		0x00, 0x01, 0x10, 0x00,
+		static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare),
 	};
 	uint8_t encrypted_button_poll_payload[sizeof(button_poll_payload)]{};
 	struct plejd_control_request active_control_request{};

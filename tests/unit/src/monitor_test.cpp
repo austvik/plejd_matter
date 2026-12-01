@@ -8,7 +8,7 @@
 #include <zephyr/ztest.h>
 
 #include "matter/matter_bridge.h"
-#include "plejd.h"
+#include "plejd/protocol.h"
 
 extern "C" {
 void test_monitor_reset(void);
@@ -533,7 +533,7 @@ ZTEST(monitor, test_lastdata_subscription_requests_initial_temperatures)
 	complete_write(0);
 	zassert_equal(fake.write_count, 2);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					Plejd::Protocol::kCmdEventPrepare };
+					static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare) };
 	expect_write(1, button_poll, sizeof(button_poll));
 }
 
@@ -688,7 +688,7 @@ ZTEST(monitor, test_button_event_requests_the_next_event)
 	notify_lastdata(plain, sizeof(plain));
 	zassert_equal(fake.write_count, 1);
 	const uint8_t button_poll[] = { 0x00, 0x01, 0x10, 0x00,
-					Plejd::Protocol::kCmdEventPrepare };
+					static_cast<uint8_t>(Plejd::Protocol::Command::kEventPrepare) };
 	expect_write(0, button_poll, sizeof(button_poll));
 }
 

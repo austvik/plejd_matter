@@ -5,7 +5,7 @@
 
 #include "device_map.h"
 #include "matter/matter_bridge.h"
-#include "plejd.h"
+#include "protocol.h"
 #include "color_temperature.h"
 #include "plejd_state.h"
 
@@ -209,7 +209,7 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 		return;
 	}
 
-	uint16_t mireds = plejd_kelvin_to_mireds(kelvin);
+	uint16_t mireds = Plejd::ColorTemperature::FromKelvin(kelvin).ToMireds();
 
 	if (mireds < device->color_temp_min_mireds ||
 	    mireds > device->color_temp_max_mireds) {
@@ -227,9 +227,9 @@ static void report_color_temperature(uint8_t address, uint16_t kelvin)
 
 void Plejd::State::ReportThermostatLastdata(uint8_t address,
 					   const uint8_t *decoded,
-					   uint16_t command, uint16_t length)
+					   Protocol::Command command, uint16_t length)
 {
-	if (command != Plejd::Protocol::kCmdOutputStateAndLevel || length < 8U) {
+	if (command != Plejd::Protocol::Command::kOutputStateAndLevel || length < 8U) {
 		return;
 	}
 
@@ -302,10 +302,11 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		return -EPROTO;
 	}
 
-	uint16_t command = (static_cast<uint16_t>(decoded[3]) << 8) | decoded[4];
+	const uint16_t commandValue = (static_cast<uint16_t>(decoded[3]) << 8) | decoded[4];
+	const auto command = static_cast<Protocol::Command>(commandValue);
 	LOG_DBG("Plejd LastData address=%u command=0x%04x",
-		decoded[0], command);
-	if (command == Plejd::Protocol::kCmdScene) {
+		decoded[0], static_cast<unsigned int>(commandValue));
+	if (command == Plejd::Protocol::Command::kScene) {
 		if (length < 6U) {
 			LOG_WRN("Short Plejd scene event: %u bytes", length);
 			return -EMSGSIZE;
@@ -321,7 +322,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == Plejd::Protocol::kCmdTunableWhiteTemperature) {
+	if (command == Plejd::Protocol::Command::kTunableWhiteTemperature) {
 		LOG_INF("Plejd tunable-white response address=%u type=%u length=%u",
 			decoded[0], decoded[2], length);
 		if (length == 7U) {
@@ -337,7 +338,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == Plejd::Protocol::kCmdOutputSet) {
+	if (command == Plejd::Protocol::Command::kOutputSet) {
 		uint16_t kelvin;
 
 		if (extract_white_balance(decoded, length, &kelvin)) {
@@ -355,7 +356,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		return 0;
 	}
-	if (command == Plejd::Protocol::kCmdEventFired) {
+	if (command == Plejd::Protocol::Command::kEventFired) {
 		if (length < 7U) {
 			LOG_WRN("Short Plejd button event: %u bytes", length);
 			return -EMSGSIZE;
@@ -389,9 +390,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		return 0;
 	}
 
-	if (command == Plejd::Protocol::kCmdGroupOutputState ||
-	    command == Plejd::Protocol::kCmdGroupOutputStateAndLevel ||
-	    command == Plejd::Protocol::kCmdOutputStateAndLevel) {
+	if (command == Plejd::Protocol::Command::kGroupOutputState ||
+	    command == Plejd::Protocol::Command::kGroupOutputStateAndLevel ||
+	    command == Plejd::Protocol::Command::kOutputStateAndLevel) {
 		if (length < 6U) {
 			LOG_WRN("Short Plejd output-state event: %u bytes", length);
 			return -EMSGSIZE;
@@ -414,7 +415,7 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 		bool on = decoded[5] != 0U;
 		bool dim_available =
-			command != Plejd::Protocol::kCmdGroupOutputState && length >= 8U;
+			command != Plejd::Protocol::Command::kGroupOutputState && length >= 8U;
 		uint16_t dim = dim_available ?
 			static_cast<uint16_t>(decoded[7]) << 8 : 0U;
 

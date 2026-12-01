@@ -13,7 +13,7 @@
 #include "matter/matter_bridge.h"
 #include "monitor.h"
 #include "../monitor.h"
-#include "plejd.h"
+#include "protocol.h"
 #include "uuids.h"
 #include "color_temperature.h"
 #include "crypto.h"
@@ -350,10 +350,12 @@ void Plejd::Monitor::start_next_temperature_read(void)
 		temperature_read_payload[0] = device->address;
 		temperature_read_payload[1] = 0x01U;
 		temperature_read_payload[2] = Plejd::Protocol::kCmdTypeRead;
+		const auto command =
+			static_cast<uint16_t>(Plejd::Protocol::Command::kTunableWhiteTemperature);
 		temperature_read_payload[3] =
-			(uint8_t)(Plejd::Protocol::kCmdTunableWhiteTemperature >> 8);
+			static_cast<uint8_t>(command >> 8);
 		temperature_read_payload[4] =
-			(uint8_t)Plejd::Protocol::kCmdTunableWhiteTemperature;
+			static_cast<uint8_t>(command);
 
 		if (mCrypto.CryptLastdata(
 			    bt_conn_get_dst(plejd_conn), temperature_read_payload,
@@ -411,8 +413,8 @@ void Plejd::Monitor::control_write_complete(struct bt_conn *conn, uint8_t err,
 			"mireds %u (%u K)",
 			active_control_request.address,
 			active_control_request.color_temperature_mireds,
-			plejd_mireds_to_kelvin(
-				active_control_request.color_temperature_mireds));
+			Plejd::ColorTemperature::FromMireds(
+				active_control_request.color_temperature_mireds).ToKelvin());
 	} else if (active_control_request.set_thermostat_setpoint) {
 		LOG_INF("Plejd thermostat setpoint write completed: address %u "
 			"setpoint_deci=%d",
@@ -462,18 +464,19 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 		control_write_payload[1] = 0x01;
 		control_write_payload[2] = 0x10;
 		control_write_payload[3] = 0x00;
-		control_write_payload[4] = (uint8_t)Plejd::Protocol::kCmdScene;
+		control_write_payload[4] = static_cast<uint8_t>(Plejd::Protocol::Command::kScene);
 		control_write_payload[5] = request.scene_index;
 		length = 6U;
 	} else if (request.set_color_temperature) {
-		uint16_t kelvin =
-			plejd_mireds_to_kelvin(request.color_temperature_mireds);
+		uint16_t kelvin = Plejd::ColorTemperature::FromMireds(
+			request.color_temperature_mireds).ToKelvin();
+		const auto command = static_cast<uint16_t>(Plejd::Protocol::Command::kOutputSet);
 
 		control_write_payload[0] = request.address;
 		control_write_payload[1] = 0x01;
 		control_write_payload[2] = 0x10;
-		control_write_payload[3] = (uint8_t)(Plejd::Protocol::kCmdOutputSet >> 8);
-		control_write_payload[4] = (uint8_t)Plejd::Protocol::kCmdOutputSet;
+		control_write_payload[3] = static_cast<uint8_t>(command >> 8);
+		control_write_payload[4] = static_cast<uint8_t>(command);
 		control_write_payload[5] = Plejd::Protocol::kMinipkgSource;
 		control_write_payload[6] = Plejd::Protocol::kMinipkgSourceManual;
 		control_write_payload[7] =
@@ -485,9 +488,9 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 		length = 10U;
 	} else if (request.set_thermostat_setpoint ||
 		   request.set_thermostat_mode) {
-		uint16_t command = request.set_thermostat_setpoint ?
-			Plejd::Protocol::kCmdThermostatSetpoint :
-			Plejd::Protocol::kCmdThermostatMode;
+		const auto command = static_cast<uint16_t>(request.set_thermostat_setpoint ?
+			Plejd::Protocol::Command::kThermostatSetpoint :
+			Plejd::Protocol::Command::kThermostatMode);
 
 		control_write_payload[0] = request.address;
 		control_write_payload[1] = 0x01U;
@@ -510,8 +513,8 @@ void Plejd::Monitor::process_control_write(struct k_work *work)
 		control_write_payload[2] = 0x10;
 		control_write_payload[3] = 0x00;
 		control_write_payload[4] = request.set_level ?
-			(uint8_t)Plejd::Protocol::kCmdGroupOutputStateAndLevel :
-			(uint8_t)Plejd::Protocol::kCmdGroupOutputState;
+			static_cast<uint8_t>(Plejd::Protocol::Command::kGroupOutputStateAndLevel) :
+			static_cast<uint8_t>(Plejd::Protocol::Command::kGroupOutputState);
 		control_write_payload[5] = request.on ? 0x01 : 0x00;
 		length = 6U;
 	}

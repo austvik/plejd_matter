@@ -8,7 +8,7 @@
 #include <zephyr/ztest.h>
 
 extern "C" {
-#include "plejd.h"
+#include "plejd/protocol.h"
 
 void test_discovery_reset(void);
 void test_conn_connected(struct bt_conn *conn, uint8_t err);

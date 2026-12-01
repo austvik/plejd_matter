@@ -6,7 +6,6 @@
 #include <zephyr/sys/util.h>
 
 #include "matter/matter_bridge.h"
-#include "plejd.h"
 #include "plejd/auth.h"
 #include "plejd/crypto.h"
 #include "plejd/monitor.h"

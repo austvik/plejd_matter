@@ -16,7 +16,7 @@
 #include "plejd/discovery.h"
 #include "matter/matter_bridge.h"
 #include "monitor.h"
-#include "plejd.h"
+#include "plejd/protocol.h"
 #include "plejd/color_temperature.h"
 #include "plejd/crypto.h"
 #include "plejd/plejd_state.h"

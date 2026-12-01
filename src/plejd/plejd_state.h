@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "protocol.h"
 #include "plejd_thermostat.h"
 
 namespace Plejd {
@@ -28,7 +29,7 @@ private:
 				   const uint8_t *payload, size_t payload_length,
 				   const char *source);
 	void ReportThermostatLastdata(uint8_t address, const uint8_t *decoded,
-				      uint16_t command, uint16_t length);
+				      Protocol::Command command, uint16_t length);
 	bool ButtonWasDoubleClicked(uint8_t address, uint8_t button);
 
 	bool mLightlevelStateKnown[kAddressCount]{};

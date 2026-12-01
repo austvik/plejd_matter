@@ -8,7 +8,7 @@
 #include <zephyr/sys/util.h>
 
 #include "discovery.h"
-#include "plejd.h"
+#include "protocol.h"
 #include "uuids.h"
 
 LOG_MODULE_REGISTER(plejd_discovery, LOG_LEVEL_INF);

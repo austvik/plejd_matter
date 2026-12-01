@@ -2,20 +2,38 @@
 
 #include <stdint.h>
 
-static inline uint16_t plejd_kelvin_to_mireds(uint16_t kelvin)
-{
-	if (kelvin == 0U) {
-		return 0U;
+namespace Plejd {
+
+class ColorTemperature {
+public:
+	static constexpr ColorTemperature FromKelvin(uint16_t kelvin)
+	{
+		return ColorTemperature(kelvin, Convert(kelvin));
 	}
 
-	return (uint16_t)((1000000U + (uint32_t)kelvin / 2U) / kelvin);
-}
-
-static inline uint16_t plejd_mireds_to_kelvin(uint16_t mireds)
-{
-	if (mireds == 0U) {
-		return 0U;
+	static constexpr ColorTemperature FromMireds(uint16_t mireds)
+	{
+		return ColorTemperature(Convert(mireds), mireds);
 	}
 
-	return (uint16_t)((1000000U + (uint32_t)mireds / 2U) / mireds);
-}
+	constexpr uint16_t ToKelvin() const { return mKelvin; }
+	constexpr uint16_t ToMireds() const { return mMireds; }
+
+private:
+	constexpr ColorTemperature(uint16_t kelvin, uint16_t mireds) :
+		mKelvin(kelvin), mMireds(mireds)
+	{
+	}
+
+	static constexpr uint16_t Convert(uint16_t value)
+	{
+		return value == 0U ? 0U :
+			static_cast<uint16_t>((1000000U + static_cast<uint32_t>(value) / 2U) /
+					      value);
+	}
+
+	uint16_t mKelvin;
+	uint16_t mMireds;
+};
+
+} // namespace Plejd
