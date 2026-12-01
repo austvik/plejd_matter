@@ -2,7 +2,7 @@
 
 #include "device_map_data.h"
 
-bool Plejd::DeviceMap::Device::Validate(uint16_t last_endpoint_id, bool address_in_use) const
+bool PlejdBridge::DeviceMap::Device::Validate(uint16_t last_endpoint_id, bool address_in_use) const
 {
 	if (address == 0U || name == nullptr || name[0] == '\0' ||
 	    endpoint_id <= last_endpoint_id || address_in_use) {
@@ -21,25 +21,25 @@ bool Plejd::DeviceMap::Device::Validate(uint16_t last_endpoint_id, bool address_
 	return true;
 }
 
-bool Plejd::DeviceMap::Scene::Validate(uint16_t last_endpoint_id, bool index_in_use) const
+bool PlejdBridge::DeviceMap::Scene::Validate(uint16_t last_endpoint_id, bool index_in_use) const
 {
 	return id != nullptr && id[0] != '\0' && name != nullptr && name[0] != '\0' &&
 	       endpoint_id > last_endpoint_id && !index_in_use;
 }
 
-bool Plejd::DeviceMap::Motion::Validate(uint16_t last_endpoint_id,
+bool PlejdBridge::DeviceMap::Motion::Validate(uint16_t last_endpoint_id,
 					bool address_in_use) const
 {
 	return address != 0U && name != nullptr && name[0] != '\0' &&
 	       endpoint_id > last_endpoint_id && !address_in_use;
 }
 
-size_t Plejd::DeviceMap::DeviceCount()
+size_t PlejdBridge::DeviceMap::DeviceCount()
 {
 	return Generated::kDevices.size();
 }
 
-const Plejd::DeviceMap::Device *Plejd::DeviceMap::DeviceAt(size_t index)
+const PlejdBridge::DeviceMap::Device *PlejdBridge::DeviceMap::DeviceAt(size_t index)
 {
 	if (index >= DeviceCount()) {
 		return nullptr;
@@ -48,7 +48,7 @@ const Plejd::DeviceMap::Device *Plejd::DeviceMap::DeviceAt(size_t index)
 	return &Generated::kDevices[index];
 }
 
-const Plejd::DeviceMap::Device *Plejd::DeviceMap::FindDevice(uint8_t address)
+const PlejdBridge::DeviceMap::Device *PlejdBridge::DeviceMap::FindDevice(uint8_t address)
 {
 	for (size_t i = 0; i < DeviceCount(); i++) {
 		if (Generated::kDevices[i].address == address) {
@@ -59,12 +59,12 @@ const Plejd::DeviceMap::Device *Plejd::DeviceMap::FindDevice(uint8_t address)
 	return nullptr;
 }
 
-size_t Plejd::DeviceMap::SceneCount()
+size_t PlejdBridge::DeviceMap::SceneCount()
 {
 	return Generated::kScenes.size();
 }
 
-const Plejd::DeviceMap::Scene *Plejd::DeviceMap::SceneAt(size_t index)
+const PlejdBridge::DeviceMap::Scene *PlejdBridge::DeviceMap::SceneAt(size_t index)
 {
 	if (index >= SceneCount()) {
 		return nullptr;
@@ -73,7 +73,7 @@ const Plejd::DeviceMap::Scene *Plejd::DeviceMap::SceneAt(size_t index)
 	return &Generated::kScenes[index];
 }
 
-const Plejd::DeviceMap::Scene *Plejd::DeviceMap::FindScene(uint8_t scene_index)
+const PlejdBridge::DeviceMap::Scene *PlejdBridge::DeviceMap::FindScene(uint8_t scene_index)
 {
 	for (size_t i = 0; i < SceneCount(); i++) {
 		if (Generated::kScenes[i].index == scene_index) {
@@ -84,8 +84,8 @@ const Plejd::DeviceMap::Scene *Plejd::DeviceMap::FindScene(uint8_t scene_index)
 	return nullptr;
 }
 
-const Plejd::DeviceMap::SceneButton *
-Plejd::DeviceMap::FindSceneButton(uint8_t address, uint8_t button)
+const PlejdBridge::DeviceMap::SceneButton *
+PlejdBridge::DeviceMap::FindSceneButton(uint8_t address, uint8_t button)
 {
 	for (const auto &sceneButton : Generated::kSceneButtons) {
 		if (sceneButton.address == address && sceneButton.button == button) {
@@ -96,17 +96,17 @@ Plejd::DeviceMap::FindSceneButton(uint8_t address, uint8_t button)
 	return nullptr;
 }
 
-size_t Plejd::DeviceMap::MotionCount()
+size_t PlejdBridge::DeviceMap::MotionCount()
 {
 	return Generated::kMotions.size();
 }
 
-const Plejd::DeviceMap::Motion *Plejd::DeviceMap::MotionAt(size_t index)
+const PlejdBridge::DeviceMap::Motion *PlejdBridge::DeviceMap::MotionAt(size_t index)
 {
 	return index < MotionCount() ? &Generated::kMotions[index] : nullptr;
 }
 
-const Plejd::DeviceMap::Motion *Plejd::DeviceMap::FindMotion(uint8_t address)
+const PlejdBridge::DeviceMap::Motion *PlejdBridge::DeviceMap::FindMotion(uint8_t address)
 {
 	for (const auto &motion : Generated::kMotions) {
 		if (motion.address == address) {

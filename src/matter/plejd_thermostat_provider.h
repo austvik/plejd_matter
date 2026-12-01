@@ -7,10 +7,10 @@ namespace PlejdMatter {
 
 class PlejdThermostatProvider final : public Nrf::BridgedDeviceDataProvider {
 public:
-	PlejdThermostatProvider(uint8_t address, int16_t minSetpointCenti,
+	PlejdThermostatProvider(PlejdBridge::CommandSink &commands, uint8_t address, int16_t minSetpointCenti,
 				int16_t maxSetpointCenti)
 		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mAddress(address), mSetpointRange(minSetpointCenti, maxSetpointCenti),
+		  mCommands(commands), mAddress(address), mSetpointRange(minSetpointCenti, maxSetpointCenti),
 		  mHeatingSetpointCenti(mSetpointRange.Initial())
 	{
 	}
@@ -138,7 +138,7 @@ private:
 		if (!mSetpointRange.InRange(setpointCenti)) {
 			return CHIP_ERROR_INVALID_ARGUMENT;
 		}
-		const int error = plejd_monitor_write_thermostat_setpoint(
+		const int error = mCommands.WriteThermostatSetpoint(
 			mAddress, setpointCenti);
 		if (error != 0) {
 			return MapMonitorError(error);
@@ -155,7 +155,7 @@ private:
 
 	CHIP_ERROR SetPlejdMode(uint8_t mode)
 	{
-		const int error = plejd_monitor_write_thermostat_mode(mAddress, mode);
+		const int error = mCommands.WriteThermostatMode(mAddress, mode);
 		if (error != 0) {
 			return MapMonitorError(error);
 		}
@@ -169,6 +169,7 @@ private:
 		return CHIP_NO_ERROR;
 	}
 
+	PlejdBridge::CommandSink &mCommands;
 	uint8_t mAddress;
 	ThermostatSetpoint mSetpointRange;
 	int16_t mLocalTemperatureCenti{ INT16_MIN };

@@ -6,22 +6,22 @@ ZTEST_SUITE(device_map, NULL, NULL, NULL, NULL, NULL);
 
 ZTEST(device_map, test_counts)
 {
-	zassert_equal(Plejd::DeviceMap::DeviceCount(), 3U);
-	zassert_equal(Plejd::DeviceMap::SceneCount(), 2U);
+	zassert_equal(PlejdBridge::DeviceMap::DeviceCount(), 3U);
+	zassert_equal(PlejdBridge::DeviceMap::SceneCount(), 2U);
 }
 
 ZTEST(device_map, test_at_bounds)
 {
-	zassert_not_null(Plejd::DeviceMap::DeviceAt(0));
-	zassert_not_null(Plejd::DeviceMap::DeviceAt(2));
-	zassert_is_null(Plejd::DeviceMap::DeviceAt(3));
-	zassert_not_null(Plejd::DeviceMap::SceneAt(1));
-	zassert_is_null(Plejd::DeviceMap::SceneAt(2));
+	zassert_not_null(PlejdBridge::DeviceMap::DeviceAt(0));
+	zassert_not_null(PlejdBridge::DeviceMap::DeviceAt(2));
+	zassert_is_null(PlejdBridge::DeviceMap::DeviceAt(3));
+	zassert_not_null(PlejdBridge::DeviceMap::SceneAt(1));
+	zassert_is_null(PlejdBridge::DeviceMap::SceneAt(2));
 }
 
 ZTEST(device_map, test_find_device_by_address)
 {
-	const Plejd::DeviceMap::Device *strip = Plejd::DeviceMap::FindDevice(29);
+	const PlejdBridge::DeviceMap::Device *strip = PlejdBridge::DeviceMap::FindDevice(29);
 
 	zassert_not_null(strip);
 	zassert_equal(strip->endpoint_id, 8U);
@@ -29,38 +29,38 @@ ZTEST(device_map, test_find_device_by_address)
 	zassert_equal(strip->color_temp_min_mireds, 250U);
 	zassert_equal(strip->color_temp_max_mireds, 455U);
 
-	const Plejd::DeviceMap::Device *floor = Plejd::DeviceMap::FindDevice(36);
+	const PlejdBridge::DeviceMap::Device *floor = PlejdBridge::DeviceMap::FindDevice(36);
 
 	zassert_not_null(floor);
 	zassert_true(floor->thermostat);
 	zassert_equal(floor->min_heat_setpoint_centi, 1500);
 	zassert_equal(floor->max_heat_setpoint_centi, 2700);
 
-	zassert_is_null(Plejd::DeviceMap::FindDevice(99));
+	zassert_is_null(PlejdBridge::DeviceMap::FindDevice(99));
 }
 
 ZTEST(device_map, test_find_scene_by_index)
 {
-	const Plejd::DeviceMap::Scene *scene = Plejd::DeviceMap::FindScene(7);
+	const PlejdBridge::DeviceMap::Scene *scene = PlejdBridge::DeviceMap::FindScene(7);
 
 	zassert_not_null(scene);
 	zassert_equal(scene->endpoint_id, 41U);
-	zassert_is_null(Plejd::DeviceMap::FindScene(4));
+	zassert_is_null(PlejdBridge::DeviceMap::FindScene(4));
 }
 
 ZTEST(device_map, test_find_scene_button)
 {
-	const Plejd::DeviceMap::SceneButton *entry = Plejd::DeviceMap::FindSceneButton(31, 2);
+	const PlejdBridge::DeviceMap::SceneButton *entry = PlejdBridge::DeviceMap::FindSceneButton(31, 2);
 
 	zassert_not_null(entry);
 	zassert_equal(entry->scene_index, 7U);
-	zassert_is_null(Plejd::DeviceMap::FindSceneButton(31, 0));
-	zassert_is_null(Plejd::DeviceMap::FindSceneButton(99, 2));
+	zassert_is_null(PlejdBridge::DeviceMap::FindSceneButton(31, 0));
+	zassert_is_null(PlejdBridge::DeviceMap::FindSceneButton(99, 2));
 }
 
-static Plejd::DeviceMap::Device light(void)
+static PlejdBridge::DeviceMap::Device light(void)
 {
-	Plejd::DeviceMap::Device entry = {};
+	PlejdBridge::DeviceMap::Device entry = {};
 
 	entry.address = 11;
 	entry.name = "Ceiling";
@@ -70,9 +70,9 @@ static Plejd::DeviceMap::Device light(void)
 	return entry;
 }
 
-static Plejd::DeviceMap::Device thermostat(void)
+static PlejdBridge::DeviceMap::Device thermostat(void)
 {
-	Plejd::DeviceMap::Device entry = {};
+	PlejdBridge::DeviceMap::Device entry = {};
 
 	entry.address = 36;
 	entry.name = "Floor";
@@ -83,9 +83,9 @@ static Plejd::DeviceMap::Device thermostat(void)
 	return entry;
 }
 
-static Plejd::DeviceMap::Device tunable(void)
+static PlejdBridge::DeviceMap::Device tunable(void)
 {
-	Plejd::DeviceMap::Device entry = light();
+	PlejdBridge::DeviceMap::Device entry = light();
 
 	entry.tunable_white = 1;
 	entry.color_temp_min_mireds = 250;
@@ -95,7 +95,7 @@ static Plejd::DeviceMap::Device tunable(void)
 
 ZTEST(device_map, test_valid_devices_are_accepted)
 {
-	Plejd::DeviceMap::Device entry = light();
+	PlejdBridge::DeviceMap::Device entry = light();
 
 	zassert_true(entry.Validate(2, false));
 	entry = thermostat();
@@ -109,7 +109,7 @@ ZTEST(device_map, test_valid_devices_are_accepted)
 
 ZTEST(device_map, test_invalid_device_identity_is_rejected)
 {
-	Plejd::DeviceMap::Device entry = light();
+	PlejdBridge::DeviceMap::Device entry = light();
 
 	zassert_false(entry.Validate(2, true));
 	entry.address = 0;
@@ -123,7 +123,7 @@ ZTEST(device_map, test_invalid_device_identity_is_rejected)
 
 ZTEST(device_map, test_endpoint_ids_must_increase)
 {
-	Plejd::DeviceMap::Device entry = light();
+	PlejdBridge::DeviceMap::Device entry = light();
 
 	zassert_false(entry.Validate(5, false));
 	zassert_false(entry.Validate(6, false));
@@ -132,7 +132,7 @@ ZTEST(device_map, test_endpoint_ids_must_increase)
 
 ZTEST(device_map, test_invalid_thermostats_are_rejected)
 {
-	Plejd::DeviceMap::Device entry = thermostat();
+	PlejdBridge::DeviceMap::Device entry = thermostat();
 
 	entry.dimmable = 1;
 	zassert_false(entry.Validate(2, false));
@@ -146,7 +146,7 @@ ZTEST(device_map, test_invalid_thermostats_are_rejected)
 
 ZTEST(device_map, test_invalid_tunable_white_lights_are_rejected)
 {
-	Plejd::DeviceMap::Device entry = tunable();
+	PlejdBridge::DeviceMap::Device entry = tunable();
 
 	entry.dimmable = 0;
 	zassert_false(entry.Validate(2, false));
@@ -160,7 +160,7 @@ ZTEST(device_map, test_invalid_tunable_white_lights_are_rejected)
 
 ZTEST(device_map, test_scene_validation)
 {
-	Plejd::DeviceMap::Scene scene = { 3, "scene-3", "Evening", 20 };
+	PlejdBridge::DeviceMap::Scene scene = { 3, "scene-3", "Evening", 20 };
 
 	zassert_true(scene.Validate(10, false));
 	zassert_false(scene.Validate(10, true));

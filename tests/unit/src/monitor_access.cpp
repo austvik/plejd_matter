@@ -32,14 +32,14 @@ const bt_addr_le_t *monitor_fake_conn_get_dst(const struct bt_conn *conn);
 void monitor_fake_discovery_disconnect(struct bt_conn *conn);
 int monitor_fake_auth_start(struct bt_conn *conn, uint16_t auth_handle,
 			    uint16_t ping_handle,
-			    Plejd::Auth::CompleteCallback complete);
+			    PlejdBridge::Auth::CompleteCallback complete, void *context);
 void monitor_fake_auth_cancel(struct bt_conn *conn);
 int monitor_fake_state_lightlevel(const uint8_t *data, uint16_t length);
 int monitor_fake_state_lastdata(const uint8_t *decoded, uint16_t length,
 				bool *button_event);
 }
 
-namespace Plejd {
+namespace PlejdBridge {
 class MonitorTestDiscovery {
 public:
 	void Disconnect(struct bt_conn *conn) { monitor_fake_discovery_disconnect(conn); }
@@ -48,9 +48,9 @@ public:
 class MonitorTestAuth {
 public:
 	int Start(struct bt_conn *conn, uint16_t auth_handle, uint16_t ping_handle,
-		  Auth::CompleteCallback complete)
+		  Auth::CompleteCallback complete, void *context)
 	{
-		return monitor_fake_auth_start(conn, auth_handle, ping_handle, complete);
+		return monitor_fake_auth_start(conn, auth_handle, ping_handle, complete, context);
 	}
 	void Cancel(struct bt_conn *conn) { monitor_fake_auth_cancel(conn); }
 };
@@ -82,29 +82,33 @@ public:
 #undef Auth
 #undef State
 
-int test_monitor_init(Plejd::Crypto &crypto)
+static PlejdBridge::Monitor *testMonitor;
+static PlejdBridge::Monitor *anotherMonitor;
+
+int test_monitor_init(PlejdBridge::Crypto &crypto)
 {
-	static Plejd::MonitorTestAuth auth;
-	static Plejd::MonitorTestDiscovery discovery;
-	static Plejd::Monitor monitor(crypto, auth, discovery);
+	static PlejdBridge::MonitorTestAuth auth;
+	static PlejdBridge::MonitorTestDiscovery discovery;
+	static PlejdBridge::Monitor monitor(crypto, auth, discovery);
+	testMonitor = &monitor;
 	return monitor.Init();
 }
 
-int test_monitor_init_another(Plejd::Crypto &crypto)
+int test_monitor_init_another(PlejdBridge::Crypto &crypto)
 {
-	static Plejd::MonitorTestAuth auth;
-	static Plejd::MonitorTestDiscovery discovery;
-	static Plejd::Monitor monitor(crypto, auth, discovery);
+	static PlejdBridge::MonitorTestAuth auth;
+	static PlejdBridge::MonitorTestDiscovery discovery;
+	static PlejdBridge::Monitor monitor(crypto, auth, discovery);
+	anotherMonitor = &monitor;
 	return monitor.Init();
 }
 
-namespace Plejd {
+namespace PlejdBridge {
 struct MonitorTestAccess {
-	static void Reset()
+	static void Reset(Monitor &monitor)
 	{
-		auto &monitor = Monitor::Get();
-		k_work_cancel_delayable(&monitor.lightlevel_poll_work);
-		k_work_cancel(&monitor.control_write_work);
+		k_work_cancel_delayable(&monitor.lightlevel_poll_work.value);
+		k_work_cancel(&monitor.control_write_work.value);
 		memset(monitor.pending_control_requests, 0, sizeof(monitor.pending_control_requests));
 		memset(monitor.pending_scene_requests, 0, sizeof(monitor.pending_scene_requests));
 		memset(&monitor.gatt_handles, 0, sizeof(monitor.gatt_handles));
@@ -121,9 +125,29 @@ struct MonitorTestAccess {
 		monitor.next_scene_index = 0U;
 	}
 };
-} // namespace Plejd
+} // namespace PlejdBridge
 
 extern "C" void test_monitor_reset(void)
 {
-	Plejd::MonitorTestAccess::Reset();
+	PlejdBridge::MonitorTestAccess::Reset(*testMonitor);
 }
+
+void test_monitor_connect_another(bt_conn *conn, const PlejdBridge::GattHandles *handles)
+{ anotherMonitor->Connected(conn, handles); }
+void test_monitor_reset_another()
+{ PlejdBridge::MonitorTestAccess::Reset(*anotherMonitor); }
+
+void plejd_monitor_connected(bt_conn *conn, const PlejdBridge::GattHandles *handles)
+{ testMonitor->Connected(conn, handles); }
+void plejd_monitor_disconnected(bt_conn *conn, uint8_t reason)
+{ testMonitor->Disconnected(conn, reason); }
+int plejd_monitor_write_output(uint8_t address, bool on, bool setLevel, uint8_t level)
+{ return testMonitor->WriteOutput(address, on, setLevel, level); }
+int plejd_monitor_write_color_temperature(uint8_t address, uint16_t mireds)
+{ return testMonitor->WriteColorTemperature(address, mireds); }
+int plejd_monitor_write_thermostat_setpoint(uint8_t address, int16_t setpoint)
+{ return testMonitor->WriteThermostatSetpoint(address, setpoint); }
+int plejd_monitor_write_thermostat_mode(uint8_t address, uint8_t mode)
+{ return testMonitor->WriteThermostatMode(address, mode); }
+int plejd_monitor_activate_scene(uint8_t scene)
+{ return testMonitor->ActivateScene(scene); }

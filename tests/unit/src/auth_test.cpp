@@ -13,7 +13,7 @@
 #define PING_HANDLE 0x0022
 #define KEY_SIZE 16
 
-const std::array<uint8_t, 16> Plejd::Config::kCryptoKey = {
+const std::array<uint8_t, 16> PlejdBridge::Config::kCryptoKey = {
 	0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
 	0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf,
 };
@@ -47,7 +47,7 @@ extern "C" psa_status_t __wrap_psa_hash_compute(psa_algorithm_t alg, const uint8
 
 static struct bt_conn *const conn = reinterpret_cast<struct bt_conn *>(0x1000);
 static struct bt_conn *const other_conn = reinterpret_cast<struct bt_conn *>(0x2000);
-static Plejd::Auth auth;
+static PlejdBridge::Auth auth;
 
 static struct {
 	int write_calls;
@@ -66,6 +66,7 @@ static struct {
 	int calls;
 	struct bt_conn *conn;
 	int status;
+	void *context;
 } done;
 
 extern "C" int bt_gatt_write(struct bt_conn *c, struct bt_gatt_write_params *params)
@@ -97,18 +98,19 @@ extern "C" int bt_gatt_read(struct bt_conn *c, struct bt_gatt_read_params *param
 	return 0;
 }
 
-static void on_done(struct bt_conn *c, int status)
+static void on_done(void *context, struct bt_conn *c, int status)
 {
 	done.calls++;
 	done.conn = c;
 	done.status = status;
+	done.context = context;
 }
 
 static int restart_status;
 
-static void restart_on_done(struct bt_conn *c, int status)
+static void restart_on_done(void *context, struct bt_conn *c, int status)
 {
-	on_done(c, status);
+	on_done(context, c, status);
 	restart_status = auth.Start(other_conn, AUTH_HANDLE,
 						      PING_HANDLE, on_done);
 }
@@ -148,9 +150,18 @@ static void *suite_setup(void)
 
 ZTEST_SUITE(auth, NULL, suite_setup, before, NULL, NULL);
 
+ZTEST(auth, test_completion_receives_context)
+{
+	int context;
+	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done, &context), 0);
+	complete_write(conn, 1);
+	zassert_equal(done.calls, 1);
+	zassert_equal(done.context, &context);
+}
+
 ZTEST(auth, test_callbacks_route_to_independent_instances)
 {
-	Plejd::Auth other;
+	PlejdBridge::Auth other;
 	zassert_equal(auth.Start(conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);
 	auto *first_write = gatt.write_params;
 	zassert_equal(other.Start(other_conn, AUTH_HANDLE, PING_HANDLE, on_done), 0);

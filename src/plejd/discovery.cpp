@@ -13,9 +13,9 @@
 
 LOG_MODULE_REGISTER(plejd_discovery, LOG_LEVEL_INF);
 
-Plejd::Discovery *Plejd::Discovery::sActive;
+PlejdBridge::Discovery *PlejdBridge::Discovery::sActive;
 
-namespace Plejd {
+namespace PlejdBridge {
 struct DiscoveryConnectionCallbacks {
 	static constexpr bt_conn_cb Create()
 	{
@@ -25,25 +25,25 @@ struct DiscoveryConnectionCallbacks {
 		return callbacks;
 	}
 };
-} // namespace Plejd
+} // namespace PlejdBridge
 
-BT_CONN_CB_DEFINE(conn_callbacks) = Plejd::DiscoveryConnectionCallbacks::Create();
+BT_CONN_CB_DEFINE(conn_callbacks) = PlejdBridge::DiscoveryConnectionCallbacks::Create();
 
-void Plejd::Discovery::Connected(struct bt_conn *conn, uint8_t err)
+void PlejdBridge::Discovery::Connected(struct bt_conn *conn, uint8_t err)
 {
 	if (sActive != nullptr) {
 		sActive->OnConnected(conn, err);
 	}
 }
 
-void Plejd::Discovery::Disconnected(struct bt_conn *conn, uint8_t reason)
+void PlejdBridge::Discovery::Disconnected(struct bt_conn *conn, uint8_t reason)
 {
 	if (sActive != nullptr) {
 		sActive->OnDisconnected(conn, reason);
 	}
 }
 
-void Plejd::Discovery::DeviceFound(const bt_addr_le_t *addr, int8_t rssi,
+void PlejdBridge::Discovery::DeviceFound(const bt_addr_le_t *addr, int8_t rssi,
 				    uint8_t adv_type, struct net_buf_simple *ad)
 {
 	if (sActive != nullptr) {
@@ -51,7 +51,7 @@ void Plejd::Discovery::DeviceFound(const bt_addr_le_t *addr, int8_t rssi,
 	}
 }
 
-uint8_t Plejd::Discovery::GattDiscovered(struct bt_conn *conn,
+uint8_t PlejdBridge::Discovery::GattDiscovered(struct bt_conn *conn,
 					 const struct bt_gatt_attr *attr,
 					 struct bt_gatt_discover_params *params)
 {
@@ -59,7 +59,7 @@ uint8_t Plejd::Discovery::GattDiscovered(struct bt_conn *conn,
 		BT_GATT_ITER_STOP;
 }
 
-Plejd::Discovery::Device *Plejd::Discovery::GetDevice(const bt_addr_le_t *addr)
+PlejdBridge::Discovery::Device *PlejdBridge::Discovery::GetDevice(const bt_addr_le_t *addr)
 {
 	for (size_t i = 0; i < mDeviceCount; i++) {
 		if (bt_addr_le_cmp(addr, &mDevices[i].addr) == 0) {
@@ -81,7 +81,7 @@ Plejd::Discovery::Device *Plejd::Discovery::GetDevice(const bt_addr_le_t *addr)
 	return device;
 }
 
-bool Plejd::Discovery::AdvertisementName(struct bt_data *data, void *user_data)
+bool PlejdBridge::Discovery::AdvertisementName(struct bt_data *data, void *user_data)
 {
 	char *name = static_cast<char *>(user_data);
 	size_t len;
@@ -97,7 +97,7 @@ bool Plejd::Discovery::AdvertisementName(struct bt_data *data, void *user_data)
 	return false;
 }
 
-void Plejd::Discovery::OnConnected(struct bt_conn *conn, uint8_t conn_err)
+void PlejdBridge::Discovery::OnConnected(struct bt_conn *conn, uint8_t conn_err)
 {
 	if (conn_err) {
 		LOG_ERR("Connection to P mesh failed: %u", conn_err);
@@ -117,7 +117,7 @@ void Plejd::Discovery::OnConnected(struct bt_conn *conn, uint8_t conn_err)
 	LOG_INF("Connected to P mesh; discovering Plejd GATT service");
 
 	mDiscoverParams = {
-		.uuid = &Plejd::Uuids::kService.uuid,
+		.uuid = &PlejdBridge::Uuids::kService.uuid,
 		.func = GattDiscovered,
 		.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE,
 		.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE,
@@ -131,7 +131,7 @@ void Plejd::Discovery::OnConnected(struct bt_conn *conn, uint8_t conn_err)
 	}
 }
 
-void Plejd::Discovery::OnDisconnected(struct bt_conn *conn, uint8_t reason)
+void PlejdBridge::Discovery::OnDisconnected(struct bt_conn *conn, uint8_t reason)
 {
 	if (conn != mConn) {
 		return;
@@ -139,21 +139,21 @@ void Plejd::Discovery::OnDisconnected(struct bt_conn *conn, uint8_t reason)
 
 	LOG_INF("Disconnected from P mesh (reason 0x%02x)", reason);
 	if (mDisconnectedCallback != nullptr) {
-		mDisconnectedCallback(conn, reason);
+		mDisconnectedCallback(mCallbackContext, conn, reason);
 	}
 	bt_conn_unref(mConn);
 	mConn = nullptr;
 	StartScan();
 }
 
-void Plejd::Discovery::OnDeviceFound(const bt_addr_le_t *addr, int8_t rssi,
+void PlejdBridge::Discovery::OnDeviceFound(const bt_addr_le_t *addr, int8_t rssi,
 				      uint8_t adv_type, struct net_buf_simple *ad)
 {
 	char name[kDeviceNameLength] = { 0 };
 	Device *device;
 
 	bt_data_parse(ad, AdvertisementName, name);
-	if (strcmp(name, Plejd::Protocol::kAdvertisedName) != 0) {
+	if (strcmp(name, PlejdBridge::Protocol::kAdvertisedName) != 0) {
 		return;
 	}
 
@@ -200,7 +200,7 @@ void Plejd::Discovery::OnDeviceFound(const bt_addr_le_t *addr, int8_t rssi,
 	}
 }
 
-uint8_t Plejd::Discovery::OnGattDiscovered(struct bt_conn *conn,
+uint8_t PlejdBridge::Discovery::OnGattDiscovered(struct bt_conn *conn,
 					    const struct bt_gatt_attr *attr,
 					    struct bt_gatt_discover_params *params)
 {
@@ -220,7 +220,7 @@ uint8_t Plejd::Discovery::OnGattDiscovered(struct bt_conn *conn,
 				break;
 			}
 			LOG_INF("Plejd auth, ping, state, and LastData characteristics found");
-			mReadyCallback(conn, &mGattHandles);
+			mReadyCallback(mCallbackContext, conn, &mGattHandles);
 			break;
 		default:
 			LOG_ERR("Unexpected Plejd GATT discovery completion");
@@ -252,19 +252,19 @@ uint8_t Plejd::Discovery::OnGattDiscovered(struct bt_conn *conn,
 		const auto *characteristic = static_cast<const struct bt_gatt_chrc *>(attr->user_data);
 
 		if (bt_uuid_cmp(characteristic->uuid,
-				&Plejd::Uuids::kLightlevel.uuid) == 0) {
+				&PlejdBridge::Uuids::kLightlevel.uuid) == 0) {
 			mGattHandles.lightlevel = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &Plejd::Uuids::kData.uuid) == 0) {
+				       &PlejdBridge::Uuids::kData.uuid) == 0) {
 			mGattHandles.data = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &Plejd::Uuids::kLastdata.uuid) == 0) {
+				       &PlejdBridge::Uuids::kLastdata.uuid) == 0) {
 			mGattHandles.lastdata = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &Plejd::Uuids::kAuth.uuid) == 0) {
+				       &PlejdBridge::Uuids::kAuth.uuid) == 0) {
 			mGattHandles.auth = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &Plejd::Uuids::kPing.uuid) == 0) {
+				       &PlejdBridge::Uuids::kPing.uuid) == 0) {
 			mGattHandles.ping = characteristic->value_handle;
 		}
 
@@ -279,7 +279,7 @@ uint8_t Plejd::Discovery::OnGattDiscovered(struct bt_conn *conn,
 	return BT_GATT_ITER_STOP;
 }
 
-void Plejd::Discovery::DisconnectCurrent(void)
+void PlejdBridge::Discovery::DisconnectCurrent(void)
 {
 	if (mConn == nullptr) {
 		return;
@@ -292,7 +292,7 @@ void Plejd::Discovery::DisconnectCurrent(void)
 	}
 }
 
-void Plejd::Discovery::StartScan(void)
+void PlejdBridge::Discovery::StartScan(void)
 {
 	const bt_le_scan_param params{
 		BT_LE_SCAN_TYPE_ACTIVE, BT_LE_SCAN_OPT_FILTER_DUPLICATE,
@@ -308,8 +308,8 @@ void Plejd::Discovery::StartScan(void)
 	LOG_INF("Active BLE scan started");
 }
 
-int Plejd::Discovery::Init(ReadyCallback ready,
-			   DisconnectedCallback disconnect_cb)
+int PlejdBridge::Discovery::Init(ReadyCallback ready,
+			   DisconnectedCallback disconnect_cb, void *context)
 {
 	if (ready == nullptr || disconnect_cb == nullptr) {
 		return -EINVAL;
@@ -320,11 +320,12 @@ int Plejd::Discovery::Init(ReadyCallback ready,
 
 	mReadyCallback = ready;
 	mDisconnectedCallback = disconnect_cb;
+	mCallbackContext = context;
 	sActive = this;
 	return 0;
 }
 
-int Plejd::Discovery::Start(void)
+int PlejdBridge::Discovery::Start(void)
 {
 	if (mReadyCallback == nullptr || mDisconnectedCallback == nullptr) {
 		return -EINVAL;
@@ -334,7 +335,7 @@ int Plejd::Discovery::Start(void)
 	return 0;
 }
 
-void Plejd::Discovery::Disconnect(struct bt_conn *conn)
+void PlejdBridge::Discovery::Disconnect(struct bt_conn *conn)
 {
 	if (conn != nullptr && conn == mConn) {
 		DisconnectCurrent();

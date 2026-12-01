@@ -116,9 +116,9 @@ ZTEST(plejd_thermostat_device, test_temperature_measurement_attributes_are_serve
 	ASSERT_OK(ReadAttr(dev, TemperatureMeasurement::Id, TemperatureMeasurement::Attributes::MeasuredValue::Id, i16));
 	zassert_equal(i16, INT16_MIN);
 	ASSERT_OK(ReadAttr(dev, TemperatureMeasurement::Id, TemperatureMeasurement::Attributes::MinMeasuredValue::Id, i16));
-	zassert_equal(i16, -27315);
+	zassert_equal(i16, -27'315);
 	ASSERT_OK(ReadAttr(dev, TemperatureMeasurement::Id, TemperatureMeasurement::Attributes::MaxMeasuredValue::Id, i16));
-	zassert_equal(i16, 32766);
+	zassert_equal(i16, 32'766);
 	ASSERT_OK(ReadAttr(dev, TemperatureMeasurement::Id, TemperatureMeasurement::Attributes::FeatureMap::Id, u32));
 	zassert_equal(u32, 0U);
 	ASSERT_OK(ReadAttr(dev, TemperatureMeasurement::Id, TemperatureMeasurement::Attributes::ClusterRevision::Id, u16));

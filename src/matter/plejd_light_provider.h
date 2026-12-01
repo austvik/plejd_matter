@@ -6,9 +6,9 @@ namespace PlejdMatter {
 
 class PlejdOnOffProvider final : public Nrf::BridgedDeviceDataProvider {
 public:
-	PlejdOnOffProvider(uint8_t address, bool dimmable, bool tunableWhite)
+	PlejdOnOffProvider(PlejdBridge::CommandSink &commands, uint8_t address, bool dimmable, bool tunableWhite)
 		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mAddress(address), mDimmable(dimmable),
+		  mCommands(commands), mAddress(address), mDimmable(dimmable),
 		  mTunableWhite(tunableWhite)
 	{
 	}
@@ -31,7 +31,7 @@ public:
 			const bool on = *buffer != 0U;
 			LOG_INF("Matter->Plejd OnOff request: address=%u on=%u",
 				mAddress, on);
-			const int error = plejd_monitor_write_output(
+			const int error = mCommands.WriteOutput(
 				mAddress, on, false, 0);
 			if (error == 0) {
 				mOnOff = on;
@@ -47,7 +47,7 @@ public:
 			const uint8_t plejdLevel = MatterLevelToPlejd(matterLevel);
 			LOG_DBG("Matter->Plejd Level request: address=%u on=%u matter=%u plejd=%u",
 				mAddress, mOnOff, matterLevel, plejdLevel);
-			return MapMonitorError(plejd_monitor_write_output(
+			return MapMonitorError(mCommands.WriteOutput(
 				mAddress, mOnOff, true, plejdLevel));
 		}
 		if (clusterId == ColorControl::Id &&
@@ -60,7 +60,7 @@ public:
 			LOG_INF("Matter->Plejd ColorTemperature request: address=%u mireds=%u",
 				mAddress, mireds);
 			return MapMonitorError(
-				plejd_monitor_write_color_temperature(mAddress, mireds));
+				mCommands.WriteColorTemperature(mAddress, mireds));
 		}
 		return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 	}
@@ -109,6 +109,7 @@ private:
 		return static_cast<uint8_t>((static_cast<uint16_t>(matterLevel) * 255U) / 254U);
 	}
 
+	PlejdBridge::CommandSink &mCommands;
 	uint8_t mAddress;
 	bool mDimmable;
 	bool mTunableWhite;

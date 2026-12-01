@@ -8,9 +8,9 @@ constexpr uint32_t kScenePulseDurationMs = 1000;
 
 class PlejdSceneProvider final : public Nrf::BridgedDeviceDataProvider {
 public:
-	PlejdSceneProvider(uint8_t sceneIndex, k_work_handler_t pulseResetHandler)
+	PlejdSceneProvider(PlejdBridge::CommandSink &commands, uint8_t sceneIndex, k_work_handler_t pulseResetHandler)
 		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
-		  mSceneIndex(sceneIndex)
+		  mCommands(commands), mSceneIndex(sceneIndex)
 	{
 		k_work_init_delayable(&mPulseResetWork, pulseResetHandler);
 	}
@@ -36,7 +36,7 @@ public:
 		if (active) {
 			LOG_INF("Matter->Plejd scene request: index=%u", mSceneIndex);
 			const int error =
-				plejd_monitor_activate_scene(mSceneIndex);
+				mCommands.ActivateScene(mSceneIndex);
 			if (error != 0) {
 				return MapMonitorError(error);
 			}
@@ -83,6 +83,7 @@ public:
 	}
 
 private:
+	PlejdBridge::CommandSink &mCommands;
 	uint8_t mSceneIndex;
 	bool mOnOff{ false };
 	bool mReachable{ true };

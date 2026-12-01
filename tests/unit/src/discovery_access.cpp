@@ -6,13 +6,13 @@
 
 #include "plejd/discovery.cpp"
 
-Plejd::Discovery &test_discovery()
+PlejdBridge::Discovery &test_discovery()
 {
-	static Plejd::Discovery discovery;
+	static PlejdBridge::Discovery discovery;
 	return discovery;
 }
 
-namespace Plejd {
+namespace PlejdBridge {
 struct DiscoveryTestAccess {
 	static void Reset()
 	{
@@ -27,14 +27,15 @@ struct DiscoveryTestAccess {
 		discovery.mGattHandles = {};
 		discovery.mReadyCallback = nullptr;
 		discovery.mDisconnectedCallback = nullptr;
+		discovery.mCallbackContext = nullptr;
 		Discovery::sActive = nullptr;
 	}
 };
-} // namespace Plejd
+} // namespace PlejdBridge
 
 extern "C" void test_discovery_reset(void)
 {
-	Plejd::DiscoveryTestAccess::Reset();
+	PlejdBridge::DiscoveryTestAccess::Reset();
 }
 
 extern "C" void test_conn_connected(struct bt_conn *conn, uint8_t err)

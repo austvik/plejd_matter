@@ -9,7 +9,7 @@
 
 LOG_MODULE_REGISTER(plejd_crypto, LOG_LEVEL_INF);
 
-Plejd::Crypto::~Crypto()
+PlejdBridge::Crypto::~Crypto()
 {
 	if (mKeyId != 0) {
 		psa_status_t status = psa_destroy_key(mKeyId);
@@ -19,7 +19,7 @@ Plejd::Crypto::~Crypto()
 	}
 }
 
-int Plejd::Crypto::Init()
+int PlejdBridge::Crypto::Init()
 {
 	if (mKeyId != 0) {
 		return -EALREADY;
@@ -43,7 +43,7 @@ int Plejd::Crypto::Init()
 	return 0;
 }
 
-int Plejd::Crypto::CryptLastdata(const bt_addr_le_t *addr, const uint8_t *input,
+int PlejdBridge::Crypto::CryptLastdata(const bt_addr_le_t *addr, const uint8_t *input,
 				 size_t length, uint8_t *output) const
 {
 	uint8_t address_block[kKeySize];

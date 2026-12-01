@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-namespace Plejd::DeviceMap {
+namespace PlejdBridge::DeviceMap {
 
 struct Device {
 	uint8_t address;
@@ -57,4 +57,4 @@ const SceneButton *FindSceneButton(uint8_t address, uint8_t button);
 size_t MotionCount();
 const Motion *MotionAt(size_t index);
 const Motion *FindMotion(uint8_t address);
-} // namespace Plejd::DeviceMap
+} // namespace PlejdBridge::DeviceMap

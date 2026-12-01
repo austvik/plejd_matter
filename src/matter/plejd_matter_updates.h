@@ -1,6 +1,7 @@
 #pragma once
 
 #include <errno.h>
+#include <memory>
 #include <optional>
 #include <stdint.h>
 #include <variant>
@@ -72,16 +73,18 @@ public:
 
 	int ScheduleUpdate(const Update &update)
 	{
-		auto *context = chip::Platform::New<Context>(Context{ this, update });
-		if (context == nullptr) {
+		std::unique_ptr<Context, ContextDeleter> context(
+			chip::Platform::New<Context>(Context{ this, update }));
+		if (!context) {
 			LOG_ERR("Matter state update allocation failed");
 			return -ENOMEM;
 		}
 
+		auto *pending = context.release();
 		CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(
-			ApplyUpdate, reinterpret_cast<intptr_t>(context));
+			ApplyUpdate, reinterpret_cast<intptr_t>(pending));
 		if (err != CHIP_NO_ERROR) {
-			chip::Platform::Delete(context);
+			context.reset(pending);
 			LOG_ERR("Matter state update scheduling failed: %" CHIP_ERROR_FORMAT,
 				err.Format());
 			return -EIO;
@@ -117,11 +120,15 @@ private:
 		Update update;
 	};
 
+	struct ContextDeleter {
+		void operator()(Context *context) const { chip::Platform::Delete(context); }
+	};
+
 	static void ApplyUpdate(intptr_t context)
 	{
-		auto *pending = reinterpret_cast<Context *>(context);
+		std::unique_ptr<Context, ContextDeleter> pending(
+			reinterpret_cast<Context *>(context));
 		pending->router->Dispatch(pending->update);
-		chip::Platform::Delete(pending);
 	}
 
 	void Dispatch(const Update &update)

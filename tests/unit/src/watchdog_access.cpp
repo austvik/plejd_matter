@@ -2,7 +2,7 @@
 
 #include "watchdog.cpp"
 
-namespace Plejd {
+namespace PlejdBridge {
 struct WatchdogTestAccess {
 	static void Reset(Watchdog &watchdog)
 	{
@@ -19,14 +19,14 @@ struct WatchdogTestAccess {
 		Watchdog::sHardwareWatchdog->state->initialized = ready;
 	}
 };
-} // namespace Plejd
+} // namespace PlejdBridge
 
-void test_watchdog_reset(Plejd::Watchdog &watchdog)
+void test_watchdog_reset(PlejdBridge::Watchdog &watchdog)
 {
-	Plejd::WatchdogTestAccess::Reset(watchdog);
+	PlejdBridge::WatchdogTestAccess::Reset(watchdog);
 }
 
 extern "C" void test_watchdog_set_device_ready(bool ready)
 {
-	Plejd::WatchdogTestAccess::SetDeviceReady(ready);
+	PlejdBridge::WatchdogTestAccess::SetDeviceReady(ready);
 }

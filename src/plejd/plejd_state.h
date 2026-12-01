@@ -1,11 +1,12 @@
 #pragma once
 
+#include <array>
 #include <stdint.h>
 
 #include "protocol.h"
 #include "plejd_thermostat.h"
 
-namespace Plejd {
+namespace PlejdBridge {
 
 class State {
 public:
@@ -32,15 +33,15 @@ private:
 				      Protocol::Command command, uint16_t length);
 	bool ButtonWasDoubleClicked(uint8_t address, uint8_t button);
 
-	bool mLightlevelStateKnown[kAddressCount]{};
-	bool mLightlevelStateOn[kAddressCount]{};
-	bool mLightlevelDimKnown[kAddressCount]{};
+	std::array<bool, kAddressCount> mLightlevelStateKnown{};
+	std::array<bool, kAddressCount> mLightlevelStateOn{};
+	std::array<bool, kAddressCount> mLightlevelDimKnown{};
 	uint16_t mLightlevelStateDim[kAddressCount]{};
-	bool mThermostatStateKnown[kAddressCount]{};
+	std::array<bool, kAddressCount> mThermostatStateKnown{};
 	ThermostatState mLastThermostatState[kAddressCount]{};
-	bool mThermostatErrorKnown[kAddressCount]{};
-	bool mThermostatErrorState[kAddressCount]{};
+	std::array<bool, kAddressCount> mThermostatErrorKnown{};
+	std::array<bool, kAddressCount> mThermostatErrorState{};
 	TrackedButton mTrackedButtons[kMaxTrackedButtons]{};
 };
 
-} // namespace Plejd
+} // namespace PlejdBridge

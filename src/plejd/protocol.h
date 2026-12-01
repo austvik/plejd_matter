@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-namespace Plejd::Protocol {
+namespace PlejdBridge::Protocol {
 
 inline constexpr char kAdvertisedName[] = "P mesh";
 inline constexpr size_t kLightlevelRecordSize = 10;
@@ -31,4 +31,4 @@ inline constexpr uint8_t kCmdTypeRead = 0x02;
 inline constexpr uint8_t kCmdTypeWrite = 0x00;
 inline constexpr uint32_t kDoubleClickWindowMs = 500;
 
-} // namespace Plejd::Protocol
+} // namespace PlejdBridge::Protocol

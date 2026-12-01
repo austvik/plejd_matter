@@ -6,7 +6,7 @@
 #include <psa/crypto.h>
 #include <zephyr/bluetooth/addr.h>
 
-namespace Plejd {
+namespace PlejdBridge {
 
 class Crypto {
 public:
@@ -16,9 +16,9 @@ public:
 	~Crypto();
 	Crypto(const Crypto &) = delete;
 	Crypto &operator=(const Crypto &) = delete;
-	int Init();
-	int CryptLastdata(const bt_addr_le_t *addr, const uint8_t *input,
-			  size_t length, uint8_t *output) const;
+	[[nodiscard]] int Init();
+	[[nodiscard]] int CryptLastdata(const bt_addr_le_t *addr, const uint8_t *input,
+				       size_t length, uint8_t *output) const;
 
 private:
 	friend struct CryptoTestAccess;
@@ -26,4 +26,4 @@ private:
 	psa_key_id_t mKeyId{};
 };
 
-} // namespace Plejd
+} // namespace PlejdBridge

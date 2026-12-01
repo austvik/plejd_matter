@@ -11,27 +11,34 @@ int fake_write_setpoint(uint8_t, int16_t);
 int fake_write_mode(uint8_t, uint8_t);
 int fake_activate_scene(uint8_t);
 
-#define plejd_monitor_write_output fake_write_output
-#define plejd_monitor_write_color_temperature fake_write_color
-#define plejd_monitor_write_thermostat_setpoint fake_write_setpoint
-#define plejd_monitor_write_thermostat_mode fake_write_mode
-#define plejd_monitor_activate_scene fake_activate_scene
-
 LOG_MODULE_REGISTER(fuzz_network, LOG_LEVEL_NONE);
 
 #include "matter/plejd_light_provider.h"
 #include "matter/plejd_scene_provider.h"
 #include "matter/plejd_thermostat_provider.h"
 
-#undef plejd_monitor_write_output
-#undef plejd_monitor_write_color_temperature
-#undef plejd_monitor_write_thermostat_setpoint
-#undef plejd_monitor_write_thermostat_mode
-#undef plejd_monitor_activate_scene
-
 namespace {
 
 int writeResult;
+
+class FakeCommands : public PlejdBridge::CommandSink {
+public:
+  int WriteOutput(uint8_t address, bool on, bool setLevel, uint8_t level) override {
+    return fake_write_output(address, on, setLevel, level);
+  }
+  int WriteColorTemperature(uint8_t address, uint16_t mireds) override {
+    return fake_write_color(address, mireds);
+  }
+  int WriteThermostatSetpoint(uint8_t address, int16_t setpoint) override {
+    return fake_write_setpoint(address, setpoint);
+  }
+  int WriteThermostatMode(uint8_t address, uint8_t mode) override {
+    return fake_write_mode(address, mode);
+  }
+  int ActivateScene(uint8_t scene) override { return fake_activate_scene(scene); }
+};
+
+FakeCommands testCommands;
 
 void PulseResetHandler(k_work *) {}
 
@@ -64,9 +71,9 @@ extern "C" void plejd_fuzz_network(const uint8_t *data, size_t size) {
                                    -ENOBUFS, -EINVAL,   -EIO};
   writeResult = errors[value[4] % (sizeof(errors) / sizeof(errors[0]))];
 
-  static PlejdMatter::PlejdOnOffProvider light(11, true, true);
-  static PlejdMatter::PlejdThermostatProvider thermostat(36, 1500, 2700);
-  static PlejdMatter::PlejdSceneProvider scene(7, PulseResetHandler);
+  static PlejdMatter::PlejdOnOffProvider light(testCommands, 11, true, true);
+  static PlejdMatter::PlejdThermostatProvider thermostat(testCommands, 36, 1500, 2700);
+  static PlejdMatter::PlejdSceneProvider scene(testCommands, 7, PulseResetHandler);
 
   light.UpdateState(static_cast<chip::ClusterId>(cluster),
                     static_cast<chip::AttributeId>(attribute), value + 5U);
