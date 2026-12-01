@@ -14,7 +14,7 @@
 #include "plejd/auth.h"
 #include "device_map.h"
 #include "plejd/discovery.h"
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "monitor.h"
 #include "plejd.h"
 #include "plejd_color_temperature.h"

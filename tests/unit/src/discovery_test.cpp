@@ -16,8 +16,31 @@ void test_conn_disconnected(struct bt_conn *conn, uint8_t reason);
 }
 
 #include "plejd/discovery.h"
+#include "plejd/uuids.h"
 
 #define MAX_DEVICES 64
+
+ZTEST(discovery, test_protocol_uuids)
+{
+	const bt_uuid_128 *uuids[] = {
+		&Plejd::Uuids::kService, &Plejd::Uuids::kLightlevel,
+		&Plejd::Uuids::kData, &Plejd::Uuids::kLastdata,
+		&Plejd::Uuids::kAuth, &Plejd::Uuids::kPing,
+	};
+	const uint8_t ids[] = { 0x01, 0x03, 0x04, 0x05, 0x09, 0x0a };
+	uint8_t expected[] = {
+		0xb5, 0x91, 0x73, 0x95, 0x0c, 0x04, 0x45, 0xbe,
+		0x26, 0x47, 0x85, 0x60, 0x00, 0x00, 0xba, 0x31,
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(uuids); ++i) {
+		expected[12] = ids[i];
+		zassert_equal(uuids[i]->uuid.type, BT_UUID_TYPE_128);
+		zassert_mem_equal(uuids[i]->val, expected, sizeof(expected));
+	}
+	zassert_equal(Plejd::Uuids::kCcc.uuid.type, BT_UUID_TYPE_16);
+	zassert_equal(Plejd::Uuids::kCcc.val, 0x2902);
+}
 
 static struct bt_conn *const fake_conn = reinterpret_cast<struct bt_conn *>(0x1000);
 static struct bt_conn *const other_conn = reinterpret_cast<struct bt_conn *>(0x2000);
@@ -409,7 +432,7 @@ ZTEST(discovery, test_connected_starts_service_discovery)
 {
 	connect_device();
 	zassert_equal(bt.discover->type, BT_GATT_DISCOVER_PRIMARY);
-	zassert_equal(bt_uuid_cmp(&bt.discover_uuid.uuid, &plejd_service_uuid.uuid), 0);
+	zassert_equal(bt_uuid_cmp(&bt.discover_uuid.uuid, &Plejd::Uuids::kService.uuid), 0);
 	zassert_equal(bt.discover->start_handle, BT_ATT_FIRST_ATTRIBUTE_HANDLE);
 	zassert_equal(bt.discover->end_handle, BT_ATT_LAST_ATTRIBUTE_HANDLE);
 }
@@ -452,11 +475,11 @@ ZTEST(discovery, test_full_discovery_reports_all_handles)
 	zassert_equal(bt.discover->start_handle, 0x11);
 	zassert_equal(bt.discover->end_handle, 0x40);
 
-	zassert_equal(report_characteristic(&plejd_lightlevel_uuid, 0x12), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_data_uuid, 0x14), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_lastdata_uuid, 0x16), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_auth_uuid, 0x18), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_ping_uuid, 0x1a), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLightlevel, 0x12), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kData, 0x14), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLastdata, 0x16), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kAuth, 0x18), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kPing, 0x1a), BT_GATT_ITER_CONTINUE);
 	zassert_equal(cb.ready_calls, 0);
 	end_discovery();
 
@@ -480,11 +503,11 @@ ZTEST(discovery, test_unrelated_characteristics_are_ignored)
 	connect_device();
 	report_service();
 	zassert_equal(report_characteristic(&unrelated, 0x13), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_lightlevel_uuid, 0x12), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_data_uuid, 0x14), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_lastdata_uuid, 0x16), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_auth_uuid, 0x18), BT_GATT_ITER_CONTINUE);
-	zassert_equal(report_characteristic(&plejd_ping_uuid, 0x1a), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLightlevel, 0x12), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kData, 0x14), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kLastdata, 0x16), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kAuth, 0x18), BT_GATT_ITER_CONTINUE);
+	zassert_equal(report_characteristic(&Plejd::Uuids::kPing, 0x1a), BT_GATT_ITER_CONTINUE);
 	end_discovery();
 
 	zassert_equal(cb.ready_calls, 1);
@@ -493,8 +516,8 @@ ZTEST(discovery, test_unrelated_characteristics_are_ignored)
 ZTEST(discovery, test_each_missing_characteristic_disconnects)
 {
 	const struct bt_uuid_128 *all[] = {
-		&plejd_lightlevel_uuid, &plejd_data_uuid, &plejd_lastdata_uuid,
-		&plejd_auth_uuid,	&plejd_ping_uuid,
+		&Plejd::Uuids::kLightlevel, &Plejd::Uuids::kData, &Plejd::Uuids::kLastdata,
+		&Plejd::Uuids::kAuth,	&Plejd::Uuids::kPing,
 	};
 
 	for (size_t missing = 0; missing < ARRAY_SIZE(all); missing++) {

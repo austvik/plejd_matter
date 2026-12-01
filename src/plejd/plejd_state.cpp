@@ -4,7 +4,7 @@
 #include <zephyr/sys/util.h>
 
 #include "device_map.h"
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "plejd.h"
 #include "plejd_color_temperature.h"
 #include "plejd_state.h"
@@ -14,8 +14,8 @@ LOG_MODULE_REGISTER(plejd_state, LOG_LEVEL_INF);
 static void log_plejd_state(uint8_t address, bool on, bool dim_available,
 			    uint16_t dim, const char *source, const char *change)
 {
-	const struct plejd_device_map_entry *device =
-		plejd_device_map_find(address);
+	const Plejd::DeviceMap::Device *device =
+		Plejd::DeviceMap::FindDevice(address);
 
 	if (device != nullptr && dim_available) {
 		LOG_INF("Plejd state %s source=%s room=\"%s\" device=\"%s\" address=%u state=%s dim_raw=%u",
@@ -46,8 +46,8 @@ void Plejd::State::ReportOutputState(uint8_t address, bool on, bool dim_availabl
 {
 	bool known = mLightlevelStateKnown[address];
 	bool changed = !known || mLightlevelStateOn[address] != on;
-	const struct plejd_device_map_entry *device =
-		plejd_device_map_find(address);
+	const Plejd::DeviceMap::Device *device =
+		Plejd::DeviceMap::FindDevice(address);
 	if (device != nullptr && device->thermostat != 0U) {
 		return;
 	}
@@ -79,8 +79,8 @@ void Plejd::State::ReportThermostatState(uint8_t address, uint8_t encoded_state,
 					size_t payload_length,
 					const char *source)
 {
-	const struct plejd_device_map_entry *device =
-		plejd_device_map_find(address);
+	const Plejd::DeviceMap::Device *device =
+		Plejd::DeviceMap::FindDevice(address);
 	if (device == nullptr || device->thermostat == 0U) {
 		return;
 	}
@@ -202,8 +202,8 @@ static bool extract_white_balance(const uint8_t *decoded, size_t length,
 
 static void report_color_temperature(uint8_t address, uint16_t kelvin)
 {
-	const struct plejd_device_map_entry *device =
-		plejd_device_map_find(address);
+	const Plejd::DeviceMap::Device *device =
+		Plejd::DeviceMap::FindDevice(address);
 
 	if (device == nullptr || device->tunable_white == 0U) {
 		return;
@@ -253,8 +253,8 @@ int Plejd::State::HandleLightlevel(const uint8_t *bytes, uint16_t length)
 	for (size_t offset = 0; offset < length;
 	     offset += PLEJD_LIGHTLEVEL_RECORD_SIZE) {
 		uint8_t address = bytes[offset];
-		const struct plejd_device_map_entry *device =
-			plejd_device_map_find(address);
+		const Plejd::DeviceMap::Device *device =
+			Plejd::DeviceMap::FindDevice(address);
 		if (device != nullptr && device->thermostat != 0U) {
 			ReportThermostatState(address, bytes[offset + 1U],
 						&bytes[offset + 5U], 3U,
@@ -312,8 +312,8 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		}
 
 		uint8_t scene_index = decoded[5];
-		const struct plejd_scene_map_entry *scene =
-			plejd_scene_map_find(scene_index);
+		const Plejd::DeviceMap::Scene *scene =
+			Plejd::DeviceMap::FindScene(scene_index);
 		if (scene != nullptr) {
 			plejd_matter_update_scene(scene_index, true);
 			LOG_INF("Plejd scene activated source=lastdata scene=\"%s\" index=%u",
@@ -342,9 +342,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 
 		if (extract_white_balance(decoded, length, &kelvin)) {
 			if (decoded[0] == 0U) {
-				for (size_t i = 0; i < plejd_device_map_count(); i++) {
-					const struct plejd_device_map_entry *device =
-						plejd_device_map_at(i);
+				for (size_t i = 0; i < Plejd::DeviceMap::DeviceCount(); i++) {
+					const Plejd::DeviceMap::Device *device =
+						Plejd::DeviceMap::DeviceAt(i);
 
 					report_color_temperature(device->address,
 								 kelvin);
@@ -370,11 +370,11 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 		if (!released && ButtonWasDoubleClicked(address, button)) {
 			LOG_INF("Plejd button event address=%u button=%u action=double_click",
 				address, button);
-			const struct plejd_scene_button_map_entry *scene_button =
-				plejd_scene_button_map_find(address, button);
+			const Plejd::DeviceMap::SceneButton *scene_button =
+				Plejd::DeviceMap::FindSceneButton(address, button);
 			if (scene_button != nullptr) {
-				const struct plejd_scene_map_entry *scene =
-					plejd_scene_map_find(
+				const Plejd::DeviceMap::Scene *scene =
+					Plejd::DeviceMap::FindScene(
 						scene_button->scene_index);
 				plejd_matter_update_scene(
 					scene_button->scene_index, true);
@@ -399,9 +399,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 
 		uint8_t address = decoded[0];
 		if (address == 0U) {
-			for (size_t i = 0; i < plejd_device_map_count(); i++) {
-				const struct plejd_device_map_entry *device =
-					plejd_device_map_at(i);
+			for (size_t i = 0; i < Plejd::DeviceMap::DeviceCount(); i++) {
+				const Plejd::DeviceMap::Device *device =
+					Plejd::DeviceMap::DeviceAt(i);
 				if (device != nullptr && device->thermostat != 0U) {
 					ReportThermostatLastdata(device->address,
 								   decoded, command,
@@ -419,9 +419,9 @@ int Plejd::State::HandleLastdata(const uint8_t *decoded, uint16_t length,
 			static_cast<uint16_t>(decoded[7]) << 8 : 0U;
 
 		if (address == 0U) {
-			for (size_t i = 0; i < plejd_device_map_count(); i++) {
-				const struct plejd_device_map_entry *device =
-					plejd_device_map_at(i);
+			for (size_t i = 0; i < Plejd::DeviceMap::DeviceCount(); i++) {
+				const Plejd::DeviceMap::Device *device =
+					Plejd::DeviceMap::DeviceAt(i);
 
 				ReportOutputState(device->address, on,
 						    dim_available, dim,

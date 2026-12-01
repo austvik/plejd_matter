@@ -8,7 +8,7 @@
 #include <zephyr/ztest.h>
 
 extern "C" {
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "plejd.h"
 
 void test_monitor_reset(void);

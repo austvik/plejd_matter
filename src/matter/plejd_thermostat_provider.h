@@ -11,7 +11,7 @@ public:
 		: BridgedDeviceDataProvider(Nrf::BridgeManager::HandleUpdate),
 		  mAddress(address), mMinSetpointCenti(minSetpointCenti),
 		  mMaxSetpointCenti(maxSetpointCenti),
-		  mHeatingSetpointCenti(plejd_bridge_initial_setpoint(
+		  mHeatingSetpointCenti(Plejd::Bridge::InitialSetpoint(
 			  minSetpointCenti, maxSetpointCenti))
 	{
 	}
@@ -38,7 +38,7 @@ public:
 		}
 		if (clusterId == Thermostat::Id &&
 		    attributeId == Thermostat::Attributes::SystemMode::Id) {
-			const int plejdMode = plejd_bridge_matter_mode_to_plejd(*buffer);
+			const int plejdMode = Plejd::Bridge::MatterModeToPlejd(*buffer);
 			if (plejdMode < 0) {
 				return CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE;
 			}
@@ -73,7 +73,7 @@ public:
 		}
 
 		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
-			plejd_bridge_plejd_mode_to_matter(plejdMode));
+			Plejd::Bridge::PlejdModeToMatter(plejdMode));
 		if (mSystemMode != systemMode) {
 			mSystemMode = systemMode;
 			NotifyUpdateState(Thermostat::Id,
@@ -109,7 +109,7 @@ public:
 
 	chip::Protocols::InteractionModel::Status AdjustSetpoint(int8_t amount)
 	{
-		const int16_t setpoint = plejd_bridge_adjust_setpoint(
+		const int16_t setpoint = Plejd::Bridge::AdjustSetpoint(
 			mHeatingSetpointCenti, amount, mMinSetpointCenti,
 			mMaxSetpointCenti);
 		return SetHeatingSetpoint(setpoint) ==
@@ -121,7 +121,7 @@ public:
 private:
 	CHIP_ERROR SetHeatingSetpoint(int16_t setpointCenti)
 	{
-		if (!plejd_bridge_setpoint_in_range(setpointCenti, mMinSetpointCenti,
+		if (!Plejd::Bridge::SetpointInRange(setpointCenti, mMinSetpointCenti,
 						    mMaxSetpointCenti)) {
 			return CHIP_ERROR_INVALID_ARGUMENT;
 		}
@@ -147,7 +147,7 @@ private:
 			return MapMonitorError(error);
 		}
 		const auto systemMode = static_cast<Thermostat::SystemModeEnum>(
-			plejd_bridge_plejd_mode_to_matter(mode));
+			Plejd::Bridge::PlejdModeToMatter(mode));
 		if (mSystemMode != systemMode) {
 			mSystemMode = systemMode;
 			NotifyUpdateState(Thermostat::Id,

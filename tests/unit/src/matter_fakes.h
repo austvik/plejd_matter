@@ -7,7 +7,7 @@
 
 #include <zephyr/ztest.h>
 
-#include "plejd_matter_endpoints.h"
+#include "matter/plejd_matter_endpoints.h"
 
 void matter_fake_reset(void);
 void matter_fake_fail_alloc(bool fail);

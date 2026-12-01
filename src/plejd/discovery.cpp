@@ -9,6 +9,7 @@
 
 #include "discovery.h"
 #include "plejd.h"
+#include "uuids.h"
 
 LOG_MODULE_REGISTER(plejd_discovery, LOG_LEVEL_INF);
 
@@ -114,7 +115,7 @@ void Plejd::Discovery::OnConnected(struct bt_conn *conn, uint8_t conn_err)
 	LOG_INF("Connected to P mesh; discovering Plejd GATT service");
 
 	mDiscoverParams = {};
-	mDiscoverParams.uuid = &plejd_service_uuid.uuid;
+	mDiscoverParams.uuid = &Plejd::Uuids::kService.uuid;
 	mDiscoverParams.func = GattDiscovered;
 	mDiscoverParams.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
 	mDiscoverParams.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
@@ -248,19 +249,19 @@ uint8_t Plejd::Discovery::OnGattDiscovered(struct bt_conn *conn,
 		const auto *characteristic = static_cast<const struct bt_gatt_chrc *>(attr->user_data);
 
 		if (bt_uuid_cmp(characteristic->uuid,
-				&plejd_lightlevel_uuid.uuid) == 0) {
+				&Plejd::Uuids::kLightlevel.uuid) == 0) {
 			mGattHandles.lightlevel = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &plejd_data_uuid.uuid) == 0) {
+				       &Plejd::Uuids::kData.uuid) == 0) {
 			mGattHandles.data = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &plejd_lastdata_uuid.uuid) == 0) {
+				       &Plejd::Uuids::kLastdata.uuid) == 0) {
 			mGattHandles.lastdata = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &plejd_auth_uuid.uuid) == 0) {
+				       &Plejd::Uuids::kAuth.uuid) == 0) {
 			mGattHandles.auth = characteristic->value_handle;
 		} else if (bt_uuid_cmp(characteristic->uuid,
-				       &plejd_ping_uuid.uuid) == 0) {
+				       &Plejd::Uuids::kPing.uuid) == 0) {
 			mGattHandles.ping = characteristic->value_handle;
 		}
 

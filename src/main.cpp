@@ -5,7 +5,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "plejd.h"
 #include "plejd/crypto.h"
 #include "watchdog.h"

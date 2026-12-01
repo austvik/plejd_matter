@@ -1,6 +1,6 @@
 #include "matter_fakes.h"
 
-#include "plejd_light_device.h"
+#include "matter/plejd_light_device.h"
 
 using namespace PlejdMatter;
 using namespace chip::app::Clusters;

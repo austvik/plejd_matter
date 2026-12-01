@@ -85,16 +85,16 @@ Unrelated BLE advertisers are ignored.
 
 `plejd/discovery.cpp` scans for Plejd advertisers and discovers GATT characteristics.
 `plejd/auth.cpp` handles the challenge-response handshake, while `plejd/crypto.cpp` contains
-LastData cryptography and `plejd_uuids.c` the Plejd UUIDs. `device_map.c` exposes the generated
+LastData cryptography and `plejd/uuids.cpp` the Plejd UUIDs. `device_map.cpp` exposes the generated
 device and room mapping. `plejd/plejd_state.cpp` decodes light-level and LastData
 notifications, tracks per-device state and forwards changes to Matter.
 `plejd/monitor.cpp` handles polling, subscriptions, and queued encrypted light and
 thermostat controls;
 `plejd/plejd_thermostat.cpp` decodes thermostat state;
-`plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
-`plejd_bridge.c` holds its Matter-independent decisions (error mapping, level
+`matter/plejd_matter.cpp` initializes Matter and adds dynamic bridged endpoints;
+`matter/plejd_bridge.cpp` holds its Matter-independent decisions (error mapping, level
 and mode conversion, setpoint limits and mapping validation). The Matter
-device classes live in `plejd_light_device.h`, `plejd_scene_device.h` and
+device classes live under `matter/` in `plejd_light_device.h`, `plejd_scene_device.h` and
 `plejd_thermostat_device.h`, and their endpoint definitions in
 `plejd_matter_endpoints.h/.cpp`. Their providers live in
 `plejd_light_provider.h`, `plejd_scene_provider.h` and
@@ -114,7 +114,7 @@ configuration.
   permits, using designated initializers where appropriate.
 - Add persistent Matter Groups support, including group creation and storage.
 - Add more firmware unit tests: endpoint creation and startup glue left in
-  `plejd_matter.cpp` need the Matter stack and are not unit tested.
+  `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
 - Add fuzz testing of the parsers that handle untrusted input, such as
   `Plejd::State::HandleLightlevel`, `Plejd::State::HandleLastdata` and the
   thermostat decoder, for example with Zephyr's libFuzzer support on
@@ -200,7 +200,7 @@ nrfutil toolchain-manager launch --ncs-version v3.4.2 -- \
 ```
 
 Only sources compiled into the test app are listed, so files that have no
-tests (`plejd_matter.cpp`, `main.cpp`) do not show up as 0 %.
+tests (`matter/plejd_matter.cpp`, `main.cpp`) do not show up as 0 %.
 
 The Matter device classes and providers are tested against stubs in
 `tests/unit/stubs/` for the bridge and Matter interfaces, because the real

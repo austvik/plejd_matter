@@ -141,17 +141,17 @@ target_include_directories(app PRIVATE
 )
 target_sources(app PRIVATE
 	src/plejd/auth.cpp
-	src/device_map.c
+	src/device_map.cpp
 	src/plejd/discovery.cpp
 	src/main.cpp
-	src/plejd_bridge.c
-	src/plejd_matter_endpoints.cpp
-	src/plejd_matter.cpp
+	src/matter/plejd_bridge.cpp
+	src/matter/plejd_matter_endpoints.cpp
+	src/matter/plejd_matter.cpp
 	src/plejd/plejd_thermostat.cpp
 	src/plejd/monitor.cpp
 	src/plejd/crypto.cpp
 	src/plejd/plejd_state.cpp
-	src/plejd_uuids.c
+	src/plejd/uuids.cpp
 	src/watchdog.cpp
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_manager.cpp"
 	"${ZEPHYR_NRF_MODULE_DIR}/applications/matter_bridge/src/core/bridge_storage_manager.cpp"

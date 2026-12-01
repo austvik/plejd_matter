@@ -4,7 +4,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/task_wdt/task_wdt.h>
 
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "watchdog.h"
 
 LOG_MODULE_REGISTER(plejd_watchdog, LOG_LEVEL_INF);

@@ -10,9 +10,10 @@
 #include "auth.h"
 #include "device_map.h"
 #include "discovery.h"
-#include "matter_bridge.h"
+#include "matter/matter_bridge.h"
 #include "monitor.h"
 #include "plejd.h"
+#include "uuids.h"
 #include "plejd_color_temperature.h"
 #include "crypto.h"
 #include "plejd_state.h"
@@ -308,9 +309,9 @@ void Monitor::disconnect_current(void)
 	Plejd::Discovery::Instance().Disconnect(plejd_conn);
 }
 
-static const struct plejd_device_map_entry *find_device_by_address(uint8_t address)
+static const Plejd::DeviceMap::Device *find_device_by_address(uint8_t address)
 {
-	return plejd_device_map_find(address);
+	return Plejd::DeviceMap::FindDevice(address);
 }
 
 uint8_t Monitor::lightlevel_notified(struct bt_conn *conn,
@@ -489,9 +490,9 @@ void Monitor::temperature_read_write_complete(
 void Monitor::start_next_temperature_read(void)
 {
 	while (monitor_active && plejd_conn != NULL &&
-	       temperature_read_next_index < plejd_device_map_count()) {
-		const struct plejd_device_map_entry *device =
-			plejd_device_map_at(temperature_read_next_index++);
+	       temperature_read_next_index < Plejd::DeviceMap::DeviceCount()) {
+		const Plejd::DeviceMap::Device *device =
+			Plejd::DeviceMap::DeviceAt(temperature_read_next_index++);
 
 		if (device == NULL || device->tunable_white == 0U) {
 			continue;
@@ -712,7 +713,7 @@ void Monitor::process_control_write(struct k_work *work)
 int Monitor::WriteOutput(uint8_t address, bool on, bool set_level,
 			       uint8_t level)
 {
-	const struct plejd_device_map_entry *device =
+	const Plejd::DeviceMap::Device *device =
 		find_device_by_address(address);
 	if (device == NULL) {
 		return -ENOENT;
@@ -747,7 +748,7 @@ int Monitor::WriteOutput(uint8_t address, bool on, bool set_level,
 
 int Monitor::WriteColorTemperature(uint8_t address, uint16_t mireds)
 {
-	const struct plejd_device_map_entry *device =
+	const Plejd::DeviceMap::Device *device =
 		find_device_by_address(address);
 
 	if (device == NULL) {
@@ -779,7 +780,7 @@ int Monitor::WriteColorTemperature(uint8_t address, uint16_t mireds)
 int Monitor::WriteThermostatSetpoint(uint8_t address,
 					    int16_t setpoint_centi)
 {
-	const struct plejd_device_map_entry *device =
+	const Plejd::DeviceMap::Device *device =
 		find_device_by_address(address);
 
 	if (device == NULL) {
@@ -813,7 +814,7 @@ int Monitor::WriteThermostatSetpoint(uint8_t address,
 
 int Monitor::WriteThermostatMode(uint8_t address, uint8_t mode)
 {
-	const struct plejd_device_map_entry *device =
+	const Plejd::DeviceMap::Device *device =
 		find_device_by_address(address);
 
 	if (device == NULL) {
@@ -843,7 +844,7 @@ int Monitor::WriteThermostatMode(uint8_t address, uint8_t mode)
 
 int Monitor::ActivateScene(uint8_t scene_index)
 {
-	if (plejd_scene_map_find(scene_index) == NULL) {
+	if (Plejd::DeviceMap::FindScene(scene_index) == NULL) {
 		return -ENOENT;
 	}
 	if (!monitor_active || plejd_conn == NULL || gatt_handles.data == 0U) {
@@ -939,7 +940,7 @@ uint8_t Monitor::ccc_discovered(struct bt_conn *conn,
 void Monitor::start_lightlevel_subscription(void)
 {
 	memset(&discover_params, 0, sizeof(discover_params));
-	discover_params.uuid = &plejd_ccc_uuid.uuid;
+	discover_params.uuid = &Plejd::Uuids::kCcc.uuid;
 	discover_params.func = ccc_discovered_cb;
 	discover_params.start_handle = gatt_handles.lightlevel + 1U;
 	discover_params.end_handle = gatt_handles.service_end;
@@ -956,7 +957,7 @@ void Monitor::start_lastdata_subscription(void)
 {
 	discovering_lastdata_ccc = true;
 	memset(&discover_params, 0, sizeof(discover_params));
-	discover_params.uuid = &plejd_ccc_uuid.uuid;
+	discover_params.uuid = &Plejd::Uuids::kCcc.uuid;
 	discover_params.func = ccc_discovered_cb;
 	discover_params.start_handle = gatt_handles.lastdata + 1U;
 	discover_params.end_handle = gatt_handles.service_end;

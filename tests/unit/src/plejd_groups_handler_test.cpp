@@ -1,6 +1,6 @@
 #include <zephyr/ztest.h>
 
-#include "plejd_groups_handler.h"
+#include "matter/plejd_groups_handler.h"
 
 using namespace PlejdMatter;
 using Status = chip::Protocols::InteractionModel::Status;
