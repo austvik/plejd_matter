@@ -144,8 +144,8 @@ not implemented.
 
 ## Backlog
 
-- Add more firmware unit tests: endpoint creation and Matter server integration
-  in `matter/plejd_matter.cpp` need the Matter stack and are not unit tested.
+- Add integration tests for endpoint creation and Matter server integration in
+  `matter/plejd_matter.cpp`, which require the Matter stack.
 
 ## Home Assistant diagnostics
 
@@ -164,16 +164,9 @@ secrets and private identifiers.
 
 ## Local environment settings
 
-Create the ignored `.env.local` file with `PLEJD_CRYPTO_KEY`; it is required
-for the firmware build. The other settings below are not required.
-
-| Setting | Use |
-| --- | --- |
-| `PLEJD_CRYPTO_KEY` | Required by the firmware build for Plejd authentication: 16 hyphen-separated hexadecimal bytes. |
-| `PLEJD_MESH_KEY` | Not used by the current firmware build. |
-| `PLEJD_MESH_ID` | Not used by the current firmware build. |
-| `WIFI_SSID` | Not used by the current firmware build; Wi-Fi is configured during Matter commissioning. |
-| `WIFI_PASSWORD` | Not used by the current firmware build; Wi-Fi is configured during Matter commissioning. |
+Create the ignored `.env.local` file with `PLEJD_CRYPTO_KEY` for Plejd
+authentication. The firmware build requires the key as 16 hyphen-separated
+hexadecimal bytes. Wi-Fi is configured during Matter commissioning.
 
 Keep this file private. The crypto key is embedded in the firmware image, so
 do not share build artifacts containing it.
